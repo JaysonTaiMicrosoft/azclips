@@ -56,6 +56,18 @@ Describe 'Resolve-PerfSource' {
         $second.dirtyHash | Should -Not -Be $first.dirtyHash
     }
 
+    It 'keeps git warnings out of the changed paths' {
+        git -C $script:Repo config core.autocrlf true
+        [IO.File]::WriteAllText((Join-Path $script:Repo 'lf.txt'), "one`n")
+        git -C $script:Repo add lf.txt 2>$null
+        git -C $script:Repo commit -m 'lf' --quiet
+        [IO.File]::WriteAllText((Join-Path $script:Repo 'lf.txt'), "two`n")
+
+        $source = Resolve-PerfSource -RepoRoot $script:Repo
+
+        $source.changedPaths | Should -Be @('lf.txt')
+    }
+
     It 'resolves a short SHA to the full commit' {
         $short = (git -C $script:Repo rev-parse --short HEAD).Trim()
 

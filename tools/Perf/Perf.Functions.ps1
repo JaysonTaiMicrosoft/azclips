@@ -18,11 +18,12 @@ function Invoke-Git {
 
     # Continue: git writes progress to stderr, which must not become a terminating error.
     $ErrorActionPreference = 'Continue'
-    $output = & git -C $RepoRoot @Arguments 2>&1 | ForEach-Object { "$_" }
+    $all = @(& git -C $RepoRoot @Arguments 2>&1)
     if ($LASTEXITCODE -ne 0) {
-        throw "git $($Arguments -join ' ') failed (exit $LASTEXITCODE): $($output -join [Environment]::NewLine)"
+        throw "git $($Arguments -join ' ') failed (exit $LASTEXITCODE): $(($all | ForEach-Object { "$_" }) -join [Environment]::NewLine)"
     }
-    $output
+    # Only stdout is returned; stderr (warnings, progress) must not be mistaken for output such as paths.
+    $all | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }
 }
 
 function Get-DirtyIdentity {
