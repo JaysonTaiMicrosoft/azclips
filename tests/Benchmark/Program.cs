@@ -6,6 +6,7 @@
 
 using System.Globalization;
 using System.Reflection;
+using Benchmark.Selection;
 using Benchmark.Telemetry;
 using BenchmarkDotNet.Reports;
 using BenchmarkDotNet.Running;
@@ -17,6 +18,19 @@ public class Program
 {
     public static int Main(string[] args)
     {
+        try
+        {
+            return Run(args);
+        }
+        catch (Exception ex) when (ex is ArgumentException or BenchmarkSelectionException)
+        {
+            Console.Error.WriteLine($"[Benchmark] {ex.Message}");
+            return 2;
+        }
+    }
+
+    private static int Run(string[] args)
+    {
         // Parse arguments
         var productFilter = ParseProductFilter(args);
         var ciMode = ParseCiMode(args);
@@ -27,6 +41,14 @@ public class Program
         {
             throw new ArgumentException("--warmup-count and --iteration-count apply to CLI and PS command benchmarks only.");
         }
+
+        var selection = new BenchmarkSelection(productFilter, extensionFilter, ParseOption(args, "--benchmark"));
+        var isStartup = string.Equals(productFilter, "STARTUP", StringComparison.Ordinal);
+        if (isStartup && selection.Benchmark is not null)
+        {
+            throw new ArgumentException("--benchmark applies to CLI and PS command benchmarks only.");
+        }
+        var filter = selection.ToFilter();
 
         if (ciMode)
         {
@@ -40,14 +62,14 @@ public class Program
 
         if (listMode)
         {
-            var discovered = GetBenchmarkTypes(productFilter, extensionFilter);
+            var discovered = isStartup ? GetStartupBenchmarkTypes() : SelectionResolver.Resolve(selection, BenchmarkCatalog.CommandTypes());
             Console.WriteLine($"[Benchmark] Discovered {discovered.Length} class(es):");
             foreach (var t in discovered)
             {
                 var ext = t.GetCustomAttribute<BenchmarkExtensionAttribute>()?.Name;
                 Console.WriteLine(ext is null
                     ? $"  - Startup / {t.Name}"
-                    : $"  - {ext} / {ProductOf(t)} / {t.Name}");
+                    : $"  - {ext} / {BenchmarkCatalog.ProductOf(t)} / {t.Name}");
             }
             return 0;
         }
@@ -64,12 +86,7 @@ public class Program
         DirectoryUtils.TryDeleteDirectory(telemetryStagingRoot);
 
         // Get benchmark types based on --product filter
-        var benchmarkTypes = GetBenchmarkTypes(productFilter, extensionFilter);
-        if (benchmarkTypes.Length == 0)
-        {
-            throw new InvalidOperationException(
-                $"No benchmark classes found for extension='{extensionFilter ?? "ALL"}', product='{productFilter ?? "ALL"}'.");
-        }
+        var benchmarkTypes = isStartup ? GetStartupBenchmarkTypes() : SelectionResolver.Resolve(selection, BenchmarkCatalog.CommandTypes());
 
         Console.WriteLine($"[Benchmark] Running {benchmarkTypes.Length} benchmark class(es): {string.Join(", ", benchmarkTypes.Select(t => t.Name))}");
 
@@ -77,7 +94,7 @@ public class Program
         // .ToArray() materializes the runs so every class executes even if an
         // earlier one fails — failures are aggregated post-hoc into the exit code.
         var summaries = benchmarkTypes
-            .Select(t => BenchmarkRunner.Run(t, BenchmarkConfigFactory.Create(t, artifactsPath, countsOverride, filter: null)))
+            .Select(t => BenchmarkRunner.Run(t, BenchmarkConfigFactory.Create(t, artifactsPath, countsOverride, filter)))
             .ToArray();
 
         CollectTelemetry(telemetryStagingRoot, Path.Combine(artifactsPath, "telemetry"));
@@ -151,67 +168,6 @@ public class Program
 
         return failures;
     }
-
-    /// <summary>
-    /// Discovers benchmark classes by reflection and filters them by product (inferred
-    /// from the base type) and extension (from <see cref="BenchmarkExtensionAttribute"/>).
-    /// A class missing the attribute is a hard error — this keeps the taxonomy honest.
-    /// </summary>
-    private static Type[] GetBenchmarkTypes(string? product, string? extension)
-    {
-        // Startup benchmarks are a separate family (process-level, own base class, no
-        // [BenchmarkExtension]); select them only via an explicit --product STARTUP. They are
-        // never part of reflection-based extension discovery or the ALL set.
-        if (string.Equals(product, "STARTUP", StringComparison.OrdinalIgnoreCase))
-        {
-            return GetStartupBenchmarkTypes();
-        }
-
-        var allTypes = typeof(Program).Assembly.GetTypes()
-            .Where(t => t.IsClass && !t.IsAbstract)
-            .Where(t => typeof(CLI.CLIBenchmarkBase).IsAssignableFrom(t)
-                     || typeof(PS.PSBenchmarkBase).IsAssignableFrom(t))
-            .ToArray();
-
-        var untagged = allTypes
-            .Where(t => t.GetCustomAttribute<BenchmarkExtensionAttribute>() is null)
-            .Select(t => t.Name)
-            .ToArray();
-        if (untagged.Length > 0)
-        {
-            throw new InvalidOperationException(
-                $"Benchmark classes missing [BenchmarkExtension]: {string.Join(", ", untagged)}");
-        }
-
-        IEnumerable<Type> filtered = allTypes;
-
-        if (!string.IsNullOrEmpty(product) && product != "ALL")
-        {
-            filtered = product switch
-            {
-                "CLI" => filtered.Where(t => typeof(CLI.CLIBenchmarkBase).IsAssignableFrom(t)),
-                "PS" => filtered.Where(t => typeof(PS.PSBenchmarkBase).IsAssignableFrom(t)),
-                _ => throw new ArgumentException($"Unknown product: {product}. Use: CLI, PS, STARTUP, or ALL")
-            };
-        }
-
-        if (!string.IsNullOrEmpty(extension) && extension != "ALL")
-        {
-            filtered = filtered.Where(t => string.Equals(
-                t.GetCustomAttribute<BenchmarkExtensionAttribute>()!.Name,
-                extension,
-                StringComparison.OrdinalIgnoreCase));
-        }
-
-        return filtered
-            .OrderBy(t => t.GetCustomAttribute<BenchmarkExtensionAttribute>()!.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(t => ProductOf(t), StringComparer.Ordinal)
-            .ThenBy(t => t.Name, StringComparer.Ordinal)
-            .ToArray();
-    }
-
-    private static string ProductOf(Type t) =>
-        typeof(CLI.CLIBenchmarkBase).IsAssignableFrom(t) ? "CLI" : "PS";
 
     /// <summary>
     /// Startup benchmark classes. Warm always runs; cold runs only when OS page-cache eviction
