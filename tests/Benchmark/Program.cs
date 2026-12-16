@@ -4,16 +4,11 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Reflection;
 using Benchmark.Telemetry;
-using BenchmarkDotNet.Columns;
-using BenchmarkDotNet.Configs;
-using BenchmarkDotNet.Exporters;
-using BenchmarkDotNet.Exporters.Json;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Reports;
 using BenchmarkDotNet.Running;
-using Perfolizer.Horology;
 using Tests.Common.Utilities;
 
 namespace Benchmark;
@@ -27,6 +22,11 @@ public class Program
         var ciMode = ParseCiMode(args);
         var extensionFilter = ParseExtensionFilter(args);
         var listMode = ParseListMode(args);
+        var countsOverride = ParseCountsOverride(args);
+        if (countsOverride is not null && string.Equals(productFilter, "STARTUP", StringComparison.Ordinal))
+        {
+            throw new ArgumentException("--warmup-count and --iteration-count apply to CLI and PS command benchmarks only.");
+        }
 
         if (ciMode)
         {
@@ -63,26 +63,6 @@ public class Program
         var telemetryStagingRoot = BenchmarkTelemetryArtifacts.StagingRoot(RepoLocator.GetRepoRoot());
         DirectoryUtils.TryDeleteDirectory(telemetryStagingRoot);
 
-        var config = ManualConfig.CreateEmpty()
-            .AddColumnProvider(DefaultColumnProviders.Instance)
-            .AddColumn(StatisticColumn.Mean)
-            .AddColumn(StatisticColumn.StdDev)
-            .AddColumn(StatisticColumn.Median)
-            .AddExporter(JsonExporter.FullCompressed)
-            .AddExporter(MarkdownExporter.GitHub)
-            .AddLogger(BenchmarkDotNet.Loggers.ConsoleLogger.Default)
-            .AddAnalyser(BenchmarkDotNet.Analysers.EnvironmentAnalyser.Default)
-            .WithArtifactsPath(artifactsPath)
-            .WithSummaryStyle(SummaryStyle.Default
-                .WithMaxParameterColumnWidth(50)
-                .WithTimeUnit(TimeUnit.Second))
-            .WithOptions(ConfigOptions.DisableOptimizationsValidator)
-            // BenchmarkDotNet's generated project turns off Directory.Build.targets, so it would miss the
-            // repository's cryptography pins and restore versions the NuGet feed won't serve anonymously.
-            .AddJob(Job.Default
-                .WithArguments([new MsBuildArgument("/p:ImportDirectoryBuildTargets=true")])
-                .AsMutator());
-
         // Get benchmark types based on --product filter
         var benchmarkTypes = GetBenchmarkTypes(productFilter, extensionFilter);
         if (benchmarkTypes.Length == 0)
@@ -96,7 +76,9 @@ public class Program
         // Run all matching benchmarks directly (no interactive menu).
         // .ToArray() materializes the runs so every class executes even if an
         // earlier one fails — failures are aggregated post-hoc into the exit code.
-        var summaries = benchmarkTypes.Select(t => BenchmarkRunner.Run(t, config)).ToArray();
+        var summaries = benchmarkTypes
+            .Select(t => BenchmarkRunner.Run(t, BenchmarkConfigFactory.Create(t, artifactsPath, countsOverride, filter: null)))
+            .ToArray();
 
         CollectTelemetry(telemetryStagingRoot, Path.Combine(artifactsPath, "telemetry"));
 
@@ -336,5 +318,51 @@ public class Program
     private static bool ParseListMode(string[] args)
     {
         return args.Any(arg => arg == "--list");
+    }
+
+    /// <summary>The value of <c>name value</c> or <c>name=value</c>, or <see langword="null"/>.</summary>
+    private static string? ParseOption(string[] args, string name)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] == name && i + 1 < args.Length)
+            {
+                return args[i + 1];
+            }
+            if (args[i].StartsWith(name + "=", StringComparison.Ordinal))
+            {
+                return args[i][(name.Length + 1)..];
+            }
+        }
+        return null;
+    }
+
+    private static MeasurementCounts? ParseCountsOverride(string[] args)
+    {
+        var warmup = ParsePositiveInt(args, "--warmup-count");
+        var iterations = ParsePositiveInt(args, "--iteration-count");
+        if (warmup is null && iterations is null)
+        {
+            return null;
+        }
+        if (warmup is null || iterations is null)
+        {
+            throw new ArgumentException("--warmup-count and --iteration-count must be given together.");
+        }
+        return new MeasurementCounts(warmup.Value, iterations.Value);
+    }
+
+    private static int? ParsePositiveInt(string[] args, string name)
+    {
+        var text = ParseOption(args, name);
+        if (text is null)
+        {
+            return null;
+        }
+        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value <= 0)
+        {
+            throw new ArgumentException($"{name} must be a positive integer, got '{text}'.");
+        }
+        return value;
     }
 }
