@@ -70,7 +70,7 @@ flowchart LR
 | `tools\Perf\perf.ps1` | The only user entry point. Resolves the source, manages the temporary worktree, builds Release, invokes the host and the tool, publishes runs atomically, and opens reports. Contains no measurement or report logic. |
 | `tests\Benchmark` host | Gains the flags in [Host changes](#host-changes). It still measures; it does not write the run format. |
 | `tools\Perf\Azclips.Perf.Tool` | C# console app with no product references, so it builds in seconds. Internal verbs: `normalize` (case list + BenchmarkDotNet exports + run context → `run.json`) and `compare` (two runs → HTML report). It always runs from the invoking checkout, including for `-Ref` runs. |
-| `tools\Perf\Azclips.Perf.Tool.Tests` | xUnit tests for normalization and comparison. Both projects are added to `azclips.slnx` under `/tools/Perf/`, following `tools\Help`. |
+| `tools\Perf\Azclips.Perf.Tool.Tests` | xUnit tests for normalization and comparison. In `azclips.slnx` the tool is under `/tools/Perf/` and its test project is in the `/tests/` folder, following `tools\Help`. |
 
 Results come from BenchmarkDotNet's own exports (post-processing), not from a run file
 written by the host. The expected case list still comes from the host before execution,
@@ -256,7 +256,7 @@ demand; no comparison JSON is persisted.
 | Difference | Effect |
 | --- | --- |
 | Case `settings` | That case is incompatible. |
-| `environment.machineName` or `environment.processor` | Every case is incompatible; the report shows a banner. |
+| `environment.machineName` or `environment.processor` | Every case is incompatible; the report shows a banner. The processor check is skipped when either side's processor is `unknown`. |
 | `build.configuration` | Every case is incompatible; the report shows a banner. |
 | `environment.runtime`, `os`, or `benchmarkDotNet` | Cases are compared; the report header shows a warning. |
 

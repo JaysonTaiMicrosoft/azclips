@@ -72,7 +72,9 @@ runs.
 
 Runs are saved to `artifacts\Benchmark\local\runs\<name>\`. Re-using a name replaces the old run
 only once the new one completes. The store is git-ignored, survives branch switches, and is removed
-by artifact cleanup or worktree deletion.
+by artifact cleanup or worktree deletion. A failed run leaves `artifacts\Benchmark\local\runs\.<name>.partial\`
+(with its logs) until the next run of that name replaces it. `-Ref` runs may print a harmless
+BenchmarkDotNet warning that the project is located in a temp directory.
 
 The report compares every case both runs measured with compatible settings on the same machine and
 build configuration. A case is a regression or improvement beyond ±15%. Cases only one run selected,
@@ -80,7 +82,9 @@ cases that failed, and incompatible cases are listed without a delta. Conclusion
 compared cases. There is no suite total.
 
 Local runs use 10 warmup and 10 measured iterations, set at the top of `tools\Perf\perf.ps1`; the
-threshold is `CaseComparer.ThresholdPercent`. Edit them by hand. Benchmarks still measure client
+threshold is `CaseComparer.ThresholdPercent`. Edit them by hand. With the default 10/10 counts,
+verdicts are noisy, so raise `$WarmupCount` and `$IterationCount` in `tools\Perf\perf.ps1` before
+relying on a result for a decision. Benchmarks still measure client
 overhead only: HTTP is stubbed and authentication comes from a seeded cache (see below).
 
 
