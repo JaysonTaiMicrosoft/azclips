@@ -75,7 +75,8 @@ classes), `OutlierMode.RemoveAll`, and memory diagnostics.
 `[MeasurementCounts]` replaces BenchmarkDotNet's `[WarmupCount]` and `[IterationCount]`, which
 BenchmarkDotNet applies after the runner's configuration and therefore cannot be overridden. The
 runner turns the attribute into a job setting that `--warmup-count` and `--iteration-count`
-replace. Startup classes keep their own `[SimpleJob]` settings and ignore the override.
+replace. Startup classes keep their own `[SimpleJob]` settings, and the override is rejected for
+`--product STARTUP`.
 
 CLI calls `Core.Cli.Program.Main` in-process. Extensions are staged into
 `artifacts\Benchmark\home\extensions` and resolved through the production loaders and

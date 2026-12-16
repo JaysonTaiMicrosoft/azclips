@@ -132,20 +132,22 @@ resolved job settings:
    - `-Ref <sha>`: `git rev-parse --verify <sha>^{commit}`.
    - For `-Ref`, remove any stale `%TEMP%\azclips-perf\<sha8>`, then
      `git worktree add --detach` it there. The invoking checkout is never switched or modified.
+   - Check that the source's host supports `--list-cases` before building, so a too-old ref
+     fails in seconds.
 3. **Build Release** in the source checkout with
    `dotnet build azclips.slnx -c Release -p:CopilotSkipCliDownload=true` (the CI command).
    All logs, including `build.log`, are written from the start into
    `runs\.<name>.partial\logs\`, so they survive a failed run.
-4. **Check support and resolve cases.** Run the host with `--list-cases` and the filters.
-   `perf.ps1` first checks the source for `--list-cases` before building, so a too-old ref fails
-   in seconds. It also passes `--list` alongside `--list-cases`: a host that predates
+4. **Resolve cases.** Run the host with `--list-cases` and the filters.
+   `perf.ps1` also passes `--list` alongside `--list-cases`: a host that predates
    `--list-cases` ignores unknown flags, so `--list` makes it list classes and exit rather than
    run the full suite.
 5. **Measure.** Run the host with the same filters, the count constants, and `--artifacts`.
    Record its exit code; a non-zero exit does not stop the flow.
 6. **Normalize.** `Azclips.Perf.Tool normalize` matches each expected case to an export
-   entry by BenchmarkDotNet `FullName` (which includes parameter values), writes `run.json`,
-   and copies BenchmarkDotNet exports, logs, and sampled telemetry into the run.
+   entry by BenchmarkDotNet `FullName` (which includes parameter values) and writes `run.json`.
+   Nothing is copied: the host's `--artifacts` output, including sampled telemetry, already
+   lands in the run's `bdn\` directory.
 7. **Publish atomically.** Write `runs\.<name>.partial`, then swap it in for `runs\<name>`,
    replacing an existing run of that name only now.
 8. **Clean up.** Remove the `-Ref` worktree if every step succeeded; otherwise keep it and
@@ -329,10 +331,11 @@ is missing (listing available runs), unreadable, or has an unsupported schema.
 
 ## Documentation
 
-- `tests\Benchmark\README.md`: a "Compare local changes" section covering both commands,
-  storage, report interpretation, and the hand-tuned constants.
-- `eng-docs\spec\benchmark-workflows.md`: the new host flags, the run schema, and a note
-  that cached-authentication and timing-boundary behavior is unchanged.
+- `tests\Benchmark\README.md`: the new host options, and a "Compare local changes" section
+  covering both commands, storage, report interpretation, and the hand-tuned constants.
+- `eng-docs\spec\benchmark-workflows.md`: `[MeasurementCounts]`, the `BenchmarkConfigFactory`
+  and `Selection\` layers, and a link to this design doc with a note that cached-authentication
+  and timing-boundary behavior is unchanged. The run schema is documented here only.
 
 ## Decisions
 

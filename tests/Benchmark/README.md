@@ -25,9 +25,10 @@ dotnet run -c Release --project tests\Benchmark\Benchmark.csproj -- --product ST
 ```
 
 
-By default, each command class runs 5,000 warmup and 5,000 measured iterations (set by
-`[MeasurementCounts]`) to minimise noise between successive runs, so the full suite takes hours
-locally. Use the options below, or the local comparison workflow, to run less.
+By default, each command class runs 5,000 warmup and 5,000 measured iterations (1,000 each for the
+Federated Identity Credential classes; set by `[MeasurementCounts]`) to minimise noise between
+successive runs, so the full suite takes hours locally. Use the options below, or the local
+comparison workflow, to run less.
 
 #### Benchmark options
 | Option | Purpose |
@@ -65,12 +66,13 @@ locally. Use the options below, or the local comparison workflow, to run less.
 
 `-Ref` builds run in `%TEMP%\azclips-perf\<sha8>` without touching your checkout; the folder is
 removed on success and kept on failure. Narrow a run with `-Platform CLI|PS`, `-Extension <name>`
-and `-Benchmark <name>`; filters combine, and an invalid combination fails before anything runs.
+and `-Benchmark <name>`; filters combine, and an invalid combination fails before any benchmark
+runs.
 `-Extension ALL` is the same as omitting `-Extension`.
 
 Runs are saved to `artifacts\Benchmark\local\runs\<name>\`. Re-using a name replaces the old run
 only once the new one completes. The store is git-ignored, survives branch switches, and is removed
-by artifact cleanup.
+by artifact cleanup or worktree deletion.
 
 The report compares every case both runs measured with compatible settings on the same machine and
 build configuration. A case is a regression or improvement beyond ±15%. Cases only one run selected,
