@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\..\..\tests\Directory.Build.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="..\Azclips.Perf.Tool\Azclips.Perf.Tool.csproj" />
+  </ItemGroup>
+
+</Project>
