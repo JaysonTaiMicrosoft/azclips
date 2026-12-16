@@ -68,6 +68,17 @@ Describe 'Resolve-PerfSource' {
         $source.changedPaths | Should -Be @('lf.txt')
     }
 
+    It 'lists an untracked nested repository without hashing it as a file' {
+        $nested = Join-Path $script:Repo 'nested'
+        git init --quiet $nested
+
+        $source = Resolve-PerfSource -RepoRoot $script:Repo
+
+        $source.dirty | Should -BeTrue
+        $source.dirtyHash | Should -Match '^sha256:[0-9a-f]{64}$'
+        $source.changedPaths | Should -Be @('nested/')
+    }
+
     It 'resolves a short SHA to the full commit' {
         $short = (git -C $script:Repo rev-parse --short HEAD).Trim()
 

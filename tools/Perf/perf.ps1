@@ -171,7 +171,13 @@ function Invoke-Run {
     finally {
         if ($worktree) {
             if ($completed) {
-                Remove-PerfWorktree -RepoRoot $repoRoot -Path $worktree
+                # The run is already published, so a cleanup failure (e.g. a file lock) must not change its exit code.
+                try {
+                    Remove-PerfWorktree -RepoRoot $repoRoot -Path $worktree
+                }
+                catch {
+                    Write-Warning "Could not remove the worktree $worktree; delete it manually: $($_.Exception.Message)"
+                }
             }
             else {
                 Write-Host "[perf] Kept $worktree for inspection."

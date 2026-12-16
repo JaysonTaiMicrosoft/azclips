@@ -44,7 +44,11 @@ function Get-DirtyIdentity {
         $sha.AppendData([IO.File]::ReadAllBytes($diffFile))
         foreach ($path in $untracked) {
             $sha.AppendData([Text.Encoding]::UTF8.GetBytes("`0$path`0"))
-            $sha.AppendData([IO.File]::ReadAllBytes((Join-Path $RepoRoot $path)))
+            $full = Join-Path $RepoRoot $path
+            # An untracked nested repository is listed as 'dir/'; it stays in the changed paths but has no content to hash.
+            if (Test-Path -LiteralPath $full -PathType Leaf) {
+                $sha.AppendData([IO.File]::ReadAllBytes($full))
+            }
         }
         $hash = 'sha256:' + [Convert]::ToHexString($sha.GetHashAndReset()).ToLowerInvariant()
     }
