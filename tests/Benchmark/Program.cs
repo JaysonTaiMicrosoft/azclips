@@ -44,11 +44,23 @@ public class Program
 
         var selection = new BenchmarkSelection(productFilter, extensionFilter, ParseOption(args, "--benchmark"));
         var isStartup = string.Equals(productFilter, "STARTUP", StringComparison.Ordinal);
-        if (isStartup && selection.Benchmark is not null)
+        var listCasesPath = ParseOption(args, "--list-cases");
+        if (isStartup && (selection.Benchmark is not null || listCasesPath is not null))
         {
-            throw new ArgumentException("--benchmark applies to CLI and PS command benchmarks only.");
+            throw new ArgumentException("--benchmark and --list-cases apply to CLI and PS command benchmarks only.");
         }
         var filter = selection.ToFilter();
+
+        // Handled before --list: tools/Perf/perf.ps1 passes both, so a host that predates
+        // --list-cases only lists its classes instead of running the whole suite.
+        if (listCasesPath is not null)
+        {
+            var selected = SelectionResolver.Resolve(selection, BenchmarkCatalog.CommandTypes());
+            var cases = CaseList.Build(selected, t => BenchmarkConfigFactory.Create(t, Path.GetTempPath(), countsOverride, filter));
+            CaseList.Write(listCasesPath, cases);
+            Console.WriteLine($"[Benchmark] Wrote {cases.Count} expected case(s) to {listCasesPath}");
+            return 0;
+        }
 
         if (ciMode)
         {
@@ -76,9 +88,11 @@ public class Program
 
         var timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
 
-        var artifactsPath = ciMode
-            ? Path.Combine(RepoLocator.GetRepoRoot(), "artifacts", "Benchmark", "ci", extensionFilter ?? "ALL", productFilter ?? "ALL")
-            : Path.Combine(RepoLocator.GetRepoRoot(), "artifacts", "Benchmark", timestamp);
+        var artifactsPath = ParseOption(args, "--artifacts") is { } explicitArtifacts
+            ? Path.GetFullPath(explicitArtifacts)
+            : ciMode
+                ? Path.Combine(RepoLocator.GetRepoRoot(), "artifacts", "Benchmark", "ci", extensionFilter ?? "ALL", productFilter ?? "ALL")
+                : Path.Combine(RepoLocator.GetRepoRoot(), "artifacts", "Benchmark", timestamp);
 
         // Benchmarks write telemetry to a stable staging path because their child processes cannot
         // know artifactsPath. Clear it first so post-run collection can only pick up this run.
