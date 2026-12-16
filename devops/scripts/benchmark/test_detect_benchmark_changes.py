@@ -35,6 +35,7 @@ class PathRuleTests(unittest.TestCase):
                      "tests/Benchmark/Benchmark.csproj", "tests/Benchmark/Telemetry/TraceSampler.cs",
                      "tests/Benchmark/PS/PSBenchmarkBase.cs", "tests/Common/Stubs/StubTelemetryService.cs",
                      "tests/Benchmark/Stubs/BenchmarkFixture.cs", "tests/Benchmark/Stubs/StubHttpTerminateHandler.cs",
+                     "tests/Benchmark/Selection/SelectionResolver.cs",
                      "global.json", "azclips.slnx", "Shared.props", "NuGet.config", "Directory.Build.targets",
                      "src/Directory.Build.props", "src/Extensions/Directory.Build.targets",
                      "src/Extensions/Targets/ExtensionSidecar.targets", "tests/Directory.Build.props",

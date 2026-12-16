@@ -44,6 +44,7 @@ public class Program
 
         var selection = new BenchmarkSelection(productFilter, extensionFilter, ParseOption(args, "--benchmark"));
         var isStartup = string.Equals(productFilter, "STARTUP", StringComparison.Ordinal);
+        // tools/Perf/perf.ps1 detects support by searching Program.cs for this literal, so it must stay in this file.
         var listCasesPath = ParseOption(args, "--list-cases");
         if (isStartup && (selection.Benchmark is not null || listCasesPath is not null))
         {
