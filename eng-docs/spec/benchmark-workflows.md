@@ -12,7 +12,9 @@ and statistics; the surrounding code supplies controlled inputs and publishes re
 
 | Layer | Responsibility |
 | --- | --- |
-| `Program.cs` | Parse filters, discover classes, configure BenchmarkDotNet, collect traces, and return the overall exit code |
+| `Program.cs` | Parse filters, discover classes, write the expected case list, configure BenchmarkDotNet, collect traces, and return the overall exit code |
+| `BenchmarkConfigFactory` | Build each class's BenchmarkDotNet configuration and resolve measurement counts |
+| `Selection\` | Catalog command classes, validate product, extension, and benchmark filters, and write the case list |
 | `BenchmarkBase` | Load per-method HTTP fixtures and configure isolated authentication and profile stores |
 | `CLIBenchmarkBase` / `PSBenchmarkBase` | Stage product dependencies and manage per-iteration DI, telemetry, and execution environments |
 | Command benchmark classes | Invoke a specific CLI command or PowerShell cmdlet with fixed inputs |
@@ -38,10 +40,12 @@ tests\Benchmark\
   Program.cs                     Runner and benchmark discovery
   BenchmarkBase.cs               Shared command setup and isolation
   BenchmarkExtensionAttribute.cs Extension identity used by discovery and CI
+  BenchmarkConfigFactory.cs      Per-class BenchmarkDotNet configuration and measurement counts
   ChartGenerator.cs              Local HTML and JSON reports
   Auth\                          Synthetic MSAL cache and network tripwire
   CLI\                           CLI base class, extension resolution, and cases
   PS\                            PowerShell base class, manifest staging, and cases
+  Selection\                     Class catalog, filter validation, and case list
   Startup\                       Fresh-process cases and OS page-cache eviction
   Fixtures\
     MsalCache.seed.json           Synthetic authentication cache template
@@ -64,8 +68,14 @@ Related code outside the project:
 
 [CLI](../../tests/Benchmark/CLI/CLIBenchmarkBase.cs) and
 [PowerShell](../../tests/Benchmark/PS/PSBenchmarkBase.cs) command benchmarks use
-BenchmarkDotNet with one invocation per iteration, 5,000 warmup iterations, 5,000 measured
-iterations, `OutlierMode.RemoveAll`, and memory diagnostics.
+BenchmarkDotNet with one invocation per iteration, the warmup and measured iteration counts
+from `[MeasurementCounts]` (5,000 each by default, 1,000 for the Federated Identity Credential
+classes), `OutlierMode.RemoveAll`, and memory diagnostics.
+
+`[MeasurementCounts]` replaces BenchmarkDotNet's `[WarmupCount]` and `[IterationCount]`, which
+BenchmarkDotNet applies after the runner's configuration and therefore cannot be overridden. The
+runner turns the attribute into a job setting that `--warmup-count` and `--iteration-count`
+replace. Startup classes keep their own `[SimpleJob]` settings and ignore the override.
 
 CLI calls `Core.Cli.Program.Main` in-process. Extensions are staged into
 `artifacts\Benchmark\home\extensions` and resolved through the production loaders and
@@ -179,6 +189,11 @@ These are separate from scratch state: `artifacts\Benchmark\home` holds seeded c
 profiles, and staged CLI extensions; `artifacts\Benchmark\PS` holds staged manifests;
 `artifacts\BenchmarkTelemetry` holds raw traces until sampling. They are implementation
 working directories, not historical results.
+
+`tools\Perf\perf.ps1` stores named runs under `artifacts\Benchmark\local\` instead; see
+[Local performance workflow](local-perf-workflow-design.md). It passes `--artifacts`, so its
+BenchmarkDotNet output lands in the run's `bdn\` directory. Cached authentication, stubbed HTTP,
+and the measured region are unchanged.
 
 ## CI workflow
 

@@ -1,6 +1,6 @@
 # Local performance workflow design
 
-Status: approved design, not yet implemented.
+Status: implemented.
 
 ## Goal
 
@@ -87,13 +87,12 @@ so "selected but failed" stays distinguishable from "not selected".
 | `--list-cases <file>` | Writes the resolved expected cases as JSON (see [Case list](#case-list)) and exits without running benchmarks. An invalid or empty selection exits non-zero with a message listing valid values. |
 | `--artifacts <dir>` | Writes BenchmarkDotNet output to a fixed directory instead of `artifacts\Benchmark\<timestamp>`. |
 
-BenchmarkDotNet applies class-attribute job mutators after config mutators, so attributes
-would override runner settings. The `[WarmupCount(5000)]` and `[IterationCount(5000)]`
-attributes therefore move from `CLIBenchmarkBase` and `PSBenchmarkBase` into the runner's
-job configuration as defaults. Without overrides, CI and manual runs keep 5,000 warmup and
-5,000 measured iterations. Other attributes (`InvocationCount`, `Outliers`,
-`MemoryDiagnoser`) stay where they are. Implementation must confirm this precedence against
-BenchmarkDotNet 0.13.12 and verify with `--list-cases` that overrides take effect.
+BenchmarkDotNet applies class attributes after config job mutators, so `[WarmupCount]` and
+`[IterationCount]` would always beat a runner override. They are replaced by a repo-owned
+`[MeasurementCounts(warmup, iterations)]` attribute that the runner reads per class: 5,000/5,000 on
+`CLIBenchmarkBase` and `PSBenchmarkBase`, and 1,000/1,000 on both `FederatedIdentityCredentialBenchmarks`
+classes, as before. An override replaces them. Startup classes have no such attribute and keep their
+own `[SimpleJob]` settings.
 
 Any revision whose host lacks `--list-cases` is too old for this workflow.
 
@@ -105,7 +104,6 @@ resolved job settings:
 ```json
 {
   "schemaVersion": 1,
-  "selection": { "platform": "CLI", "extension": "Resources", "benchmark": "ListResourceGroups" },
   "cases": [
     {
       "id": "CLI/Resources/ResourceGroupBenchmarks.ListResourceGroups",
@@ -139,6 +137,10 @@ resolved job settings:
    All logs, including `build.log`, are written from the start into
    `runs\.<name>.partial\logs\`, so they survive a failed run.
 4. **Check support and resolve cases.** Run the host with `--list-cases` and the filters.
+   `perf.ps1` first checks the source for `--list-cases` before building, so a too-old ref fails
+   in seconds. It also passes `--list` alongside `--list-cases`: a host that predates
+   `--list-cases` ignores unknown flags, so `--list` makes it list classes and exit rather than
+   run the full suite.
 5. **Measure.** Run the host with the same filters, the count constants, and `--artifacts`.
    Record its exit code; a non-zero exit does not stop the flow.
 6. **Normalize.** `Azclips.Perf.Tool normalize` matches each expected case to an export
@@ -158,9 +160,11 @@ resolved job settings:
 artifacts\Benchmark\local\
   runs\<name>\
     run.json
+    cases.json  the host's expected case list
+    context.json  what perf.ps1 recorded before normalization
     bdn\        BenchmarkDotNet exports and logs
-    telemetry\  sampled traces, kept for manual inspection only
-    logs\       build.log, host output
+    bdn\telemetry\  sampled traces, kept for manual inspection only
+    logs\       build.log, list-cases.log, host.log
   reports\<before>-vs-<after>-<yyyyMMdd-HHmmss>.html
 ```
 
@@ -321,6 +325,7 @@ is missing (listing available runs), unreadable, or has an unsupported schema.
 - Manual smoke test: `run before`, then
   `run after -Platform CLI -Extension Resources -Benchmark ListResourceGroups`, then
   `compare before after`.
+- `tests\Perf.Tests`: Pester tests for `tools\Perf\Perf.Functions.ps1` (run names, source resolution and dirty identity, worktrees, support check, atomic publish), run by the `perf-script-tests` job in `.github\workflows\build-and-test.yml`.
 
 ## Documentation
 
@@ -343,3 +348,4 @@ is missing (listing available runs), unreadable, or has an unsupported schema.
 | Location | `tools\Perf\`. |
 | `-Ref` worktree cleanup | Remove on success; keep on failure. |
 | Measurement counts | 10 warmup, 10 measured, edited by hand. |
+| Git warnings | Never recorded as changed paths; `perf.ps1` keeps git's stderr out of command output. |

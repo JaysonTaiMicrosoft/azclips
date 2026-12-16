@@ -25,7 +25,9 @@ dotnet run -c Release --project tests\Benchmark\Benchmark.csproj -- --product ST
 ```
 
 
-By default, each extension runs for 10,000 iterations to minimise noise between successive runs. As a result, the full benchmark suite takes hours to complete locally. You can cut this time significantly by using the options below to run fewer benchmarks, profiles or scenarios.
+By default, each command class runs 5,000 warmup and 5,000 measured iterations (set by
+`[MeasurementCounts]`) to minimise noise between successive runs, so the full suite takes hours
+locally. Use the options below, or the local comparison workflow, to run less.
 
 #### Benchmark options
 | Option | Purpose |
@@ -34,7 +36,50 @@ By default, each extension runs for 10,000 iterations to minimise noise between 
 | `--product CLI\|PS\|ALL` | Select command benchmarks; defaults to `ALL` |
 | `--product STARTUP` | Select process-startup benchmarks instead; the extension filter does not apply |
 | `--list` | List matching benchmark classes without running them |
+| `--benchmark <name>` | Select one benchmark method, as `ListResourceGroups` or `ResourceGroupBenchmarks.ListResourceGroups`; combines with the other filters |
+| `--warmup-count <n>` and `--iteration-count <n>` | Replace each command class's warmup and measured iteration counts; give both |
+| `--list-cases <file>` | Write the matching cases and their resolved settings as JSON without running them |
+| `--artifacts <dir>` | Write results to this directory instead of a timestamped one |
 | `--ci` | Use a stable output path instead of a timestamp |
+
+### Compare local changes
+
+`tools\Perf\perf.ps1` saves benchmark runs and compares them:
+
+```powershell
+# Baseline: the latest origin/main, built in a temporary worktree
+.\tools\Perf\perf.ps1 run before -Ref main
+
+# Candidate: your working tree, including uncommitted changes
+.\tools\Perf\perf.ps1 run after
+
+# Report: opens artifacts\Benchmark\local\reports\before-vs-after-<time>.html
+.\tools\Perf\perf.ps1 compare before after
+```
+
+`run <name>` builds Release and benchmarks one source:
+
+- no `-Ref`: the working tree, including uncommitted changes;
+- `-Ref main`: the latest `origin/main`, fetched first;
+- `-Ref <sha>`: that commit. Commits that predate this workflow are rejected.
+
+`-Ref` builds run in `%TEMP%\azclips-perf\<sha8>` without touching your checkout; the folder is
+removed on success and kept on failure. Narrow a run with `-Platform CLI|PS`, `-Extension <name>`
+and `-Benchmark <name>`; filters combine, and an invalid combination fails before anything runs.
+`-Extension ALL` is the same as omitting `-Extension`.
+
+Runs are saved to `artifacts\Benchmark\local\runs\<name>\`. Re-using a name replaces the old run
+only once the new one completes. The store is git-ignored, survives branch switches, and is removed
+by artifact cleanup.
+
+The report compares every case both runs measured with compatible settings on the same machine and
+build configuration. A case is a regression or improvement beyond ±15%. Cases only one run selected,
+cases that failed, and incompatible cases are listed without a delta. Conclusions apply only to the
+compared cases. There is no suite total.
+
+Local runs use 10 warmup and 10 measured iterations, set at the top of `tools\Perf\perf.ps1`; the
+threshold is `CaseComparer.ThresholdPercent`. Edit them by hand. Benchmarks still measure client
+overhead only: HTTP is stubbed and authentication comes from a seeded cache (see below).
 
 
 ## What is measured?
