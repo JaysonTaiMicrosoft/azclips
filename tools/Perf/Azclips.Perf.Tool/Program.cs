@@ -15,6 +15,7 @@ internal static class Program
             return args switch
             {
                 ["normalize", .. var rest] => NormalizeCommand.Run(rest),
+                ["compare", .. var rest] => CompareCommand.Run(rest),
                 _ => Usage(),
             };
         }
