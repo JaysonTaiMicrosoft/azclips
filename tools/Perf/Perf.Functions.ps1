@@ -197,6 +197,20 @@ function Get-PerfRunNames {
         ForEach-Object Name)
 }
 
+function Assert-PerfRunExists {
+    param(
+        [Parameter(Mandatory)][string]$RunsRoot,
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    Assert-PerfRunName $Name
+    $available = @(Get-PerfRunNames -RunsRoot $RunsRoot)
+    if ($available -notcontains $Name) {
+        $list = if ($available.Count -gt 0) { $available -join ', ' } else { '(none)' }
+        throw "No saved run named '$Name'. Available runs: $list."
+    }
+}
+
 function Invoke-Logged {
     param(
         [Parameter(Mandatory)][string]$LogPath,

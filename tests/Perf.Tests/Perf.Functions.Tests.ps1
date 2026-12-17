@@ -198,3 +198,32 @@ Describe 'Publish-PerfRun' {
         Get-PerfRunNames -RunsRoot $script:Runs | Should -Be @('a', 'b')
     }
 }
+
+Describe 'Assert-PerfRunExists' {
+    BeforeEach {
+        $script:Runs = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $script:Runs | Out-Null
+    }
+
+    It 'accepts a published run' {
+        New-Item -ItemType Directory -Path (Join-Path $script:Runs 'before') | Out-Null
+        Set-Content -LiteralPath (Join-Path $script:Runs 'before/run.json') -Value '{}'
+
+        { Assert-PerfRunExists -RunsRoot $script:Runs -Name 'before' } | Should -Not -Throw
+    }
+
+    It 'rejects a missing run and lists the published ones' {
+        New-Item -ItemType Directory -Path (Join-Path $script:Runs 'before') | Out-Null
+        Set-Content -LiteralPath (Join-Path $script:Runs 'before/run.json') -Value '{}'
+
+        { Assert-PerfRunExists -RunsRoot $script:Runs -Name 'after' } | Should -Throw "*No saved run named 'after'. Available runs: before.*"
+    }
+
+    It 'says (none) when nothing is published' {
+        { Assert-PerfRunExists -RunsRoot $script:Runs -Name 'after' } | Should -Throw '*Available runs: (none).*'
+    }
+
+    It 'rejects an invalid name before looking for it' {
+        { Assert-PerfRunExists -RunsRoot $script:Runs -Name '.bad' } | Should -Throw '*is invalid*'
+    }
+}
