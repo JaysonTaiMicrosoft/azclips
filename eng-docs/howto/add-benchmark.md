@@ -86,7 +86,7 @@ public class <ExtensionName>Benchmarks : PSBenchmarkBase
 
 The base class stages `<ExtensionName>.psd1`, imports it before measurement, and fails on
 PowerShell errors. Keep the extension attribute, method name, and inputs consistent
-across both products. Match descriptions after `CLI: ` / `PS: ` so charts pair them.
+across both products. Match descriptions after `CLI: ` / `PS: ` so the two products read consistently in reports.
 
 ## 5. HTTP fixtures
 

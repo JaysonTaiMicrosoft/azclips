@@ -61,7 +61,7 @@ These are constants, not parameters, and are expected to be edited by hand:
 
 ```mermaid
 flowchart LR
-  P["tools\Perf\perf.ps1<br/>run / compare"] -->|git fetch, worktree, Release build| S["Source checkout<br/>(working tree or temp worktree)"]
+  P["tools\Perf\perf.ps1<br/>run / compare / open"] -->|git fetch, worktree, Release build| S["Source checkout<br/>(working tree or temp worktree)"]
   P -->|"--list-cases, then run with filters + counts"| H["tests\Benchmark host<br/>(from that source)"]
   H -->|"BenchmarkDotNet JSON exports + logs"| P
   P -->|"normalize: cases + exports + context"| T["tools\Perf\Azclips.Perf.Tool<br/>(C#, no product refs)"]
@@ -75,7 +75,7 @@ flowchart LR
 | `tools\Perf\perf.ps1` | The only user entry point. Resolves the source, manages the temporary worktree, builds Release, invokes the host and the tool, publishes runs atomically, and opens reports. Contains no measurement or report logic. |
 | `tests\Benchmark` host | Gains the flags in [Host changes](#host-changes). It still measures; it does not write the run format. Its `ChartGenerator` is removed, so it produces no HTML or summary JSON of its own: only BenchmarkDotNet's exports and sampled telemetry. |
 | `tools\Perf\Azclips.Perf.Tool` | C# console app with no product references, so it builds in seconds. Internal verbs: `normalize` (case list + BenchmarkDotNet exports + run context → `run.json`), `compare` (two runs → HTML report), and `report` (one run → HTML report). It always runs from the invoking checkout, including for `-Ref` runs. It is the only report generator. |
-| `tools\Perf\Azclips.Perf.Tool.Tests` | xUnit tests for normalization and comparison. In `azclips.slnx` the tool is under `/tools/Perf/` and its test project is in the `/tests/` folder, following `tools\Help`. |
+| `tools\Perf\Azclips.Perf.Tool.Tests` | xUnit tests for normalization, comparison, and both reports. In `azclips.slnx` the tool is under `/tools/Perf/` and its test project is in the `/tests/` folder, following `tools\Help`. |
 
 Results come from BenchmarkDotNet's own exports (post-processing), not from a run file
 written by the host. The expected case list still comes from the host before execution,
@@ -370,7 +370,7 @@ definitions.
   given.
 - Manual smoke test: `run before`, then
   `run after -Platform CLI -Extension Resources -Benchmark ListResourceGroups`, then
-  `compare before after`.
+  `compare before after`, then `open after`.
 - `tests\Perf.Tests`: Pester tests for `tools\Perf\Perf.Functions.ps1` (run names, source resolution and dirty identity, worktrees, support check, atomic publish), run by the `perf-script-tests` job in `.github\workflows\build-and-test.yml`.
 
 ## Documentation

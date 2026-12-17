@@ -175,8 +175,8 @@ uploading is a separate workflow step.
 | `results\` | BenchmarkDotNet full JSON and GitHub-flavored Markdown exports |
 | `telemetry\<PRODUCT>.<Class>.<Method>.jsonl` | Sampled command traces, one span per line |
 
-The runner writes no HTML or summary JSON of its own. For a readable report of one run, or a
-comparison of two, use `tools\Perf\perf.ps1 open` or `compare`; see
+The runner writes no HTML or summary JSON of its own. For a readable report of one saved
+`perf.ps1` run, or a comparison of two, use `tools\Perf\perf.ps1 open` or `compare`; see
 [Local performance workflow](local-perf-workflow-design.md).
 
 These are separate from scratch state: `artifacts\Benchmark\home` holds seeded caches,
