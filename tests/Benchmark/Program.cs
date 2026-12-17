@@ -120,10 +120,6 @@ public class Program
             failures.AddRange(InspectSummary(s));
         }
 
-        // Generate charts (local artifacts) for whatever did succeed — gives the
-        // human at the terminal the full picture even on a partial failure.
-        ChartGenerator.Generate(artifactsPath, timestamp, summaries);
-
         if (failures.Count == 0)
         {
             Console.WriteLine("\n[Benchmark] PASS — all benchmarks completed successfully.");

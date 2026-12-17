@@ -19,7 +19,6 @@ and statistics; the surrounding code supplies controlled inputs and publishes re
 | `CLIBenchmarkBase` / `PSBenchmarkBase` | Stage product dependencies and manage per-iteration DI, telemetry, and execution environments |
 | Command benchmark classes | Invoke a specific CLI command or PowerShell cmdlet with fixed inputs |
 | `StartupBenchmarkBase` and startup classes | Launch real child processes through the resolve-only seam |
-| `ChartGenerator` | Convert successful BenchmarkDotNet results into local HTML charts and JSON summaries |
 | Workflows and aggregation script | Select CI suites, compare history, publish dashboards, and aggregate trace trees |
 
 The runner discovers command classes by base type and `[BenchmarkExtension]`; startup
@@ -29,9 +28,7 @@ that benchmark process, not that every case shares the runner's process.
 
 All selected classes run before the runner inspects their summaries. Failed reports,
 missing reports, and critical validation errors produce a final `FAIL` and nonzero exit
-code. Charts can still contain successful cases from a partially failed run; their
-presence alone does not mean the run passed. Trace collection failures are logged but
-do not change the benchmark exit code.
+code. Trace collection failures are logged but do not change the benchmark exit code.
 
 ### Directory structure
 
@@ -41,7 +38,6 @@ tests\Benchmark\
   BenchmarkBase.cs               Shared command setup and isolation
   BenchmarkExtensionAttribute.cs Extension identity used by discovery and CI
   BenchmarkConfigFactory.cs      Per-class BenchmarkDotNet configuration and measurement counts
-  ChartGenerator.cs              Local HTML and JSON reports
   Auth\                          Synthetic MSAL cache and network tripwire
   CLI\                           CLI base class, extension resolution, and cases
   PS\                            PowerShell base class, manifest staging, and cases
@@ -176,15 +172,12 @@ uploading is a separate workflow step.
 
 | Output inside a run directory | Contents |
 | --- | --- |
-| `benchmark-comparison-*.html` | CLI/PowerShell grouped comparison chart |
-| `benchmark-details-*.html` | Detailed timing results |
-| `benchmark-summary-*.json` | Simplified chart data |
 | `results\` | BenchmarkDotNet full JSON and GitHub-flavored Markdown exports |
 | `telemetry\<PRODUCT>.<Class>.<Method>.jsonl` | Sampled command traces, one span per line |
 
-Run both CLI and PowerShell for comparison charts; a single-product run leaves the other
-series at zero. Use the full BenchmarkDotNet reports for detailed statistics rather than
-the simplified chart JSON, which rounds mean timings.
+The runner writes no HTML or summary JSON of its own. For a readable report of one saved
+`perf.ps1` run, or a comparison of two, use `tools\Perf\perf.ps1 open` or `compare`; see
+[Local performance workflow](local-perf-workflow-design.md).
 
 These are separate from scratch state: `artifacts\Benchmark\home` holds seeded caches,
 profiles, and staged CLI extensions; `artifacts\Benchmark\PS` holds staged manifests;
