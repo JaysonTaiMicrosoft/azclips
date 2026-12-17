@@ -16,6 +16,7 @@ internal static class Program
             {
                 ["normalize", .. var rest] => NormalizeCommand.Run(rest),
                 ["compare", .. var rest] => CompareCommand.Run(rest),
+                ["report", .. var rest] => ReportCommand.Run(rest),
                 _ => Usage(),
             };
         }
@@ -29,7 +30,7 @@ internal static class Program
 
     private static int Usage()
     {
-        Console.Error.WriteLine("usage: Azclips.Perf.Tool normalize|compare [options] (invoked by tools/Perf/perf.ps1)");
+        Console.Error.WriteLine("usage: Azclips.Perf.Tool normalize|compare|report [options] (invoked by tools/Perf/perf.ps1)");
         return 2;
     }
 }

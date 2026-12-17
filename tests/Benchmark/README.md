@@ -45,7 +45,7 @@ comparison workflow, to run less.
 
 ### Compare local changes
 
-`tools\Perf\perf.ps1` saves benchmark runs and compares them:
+`tools\Perf\perf.ps1` saves benchmark runs, compares them, and reports on a single run:
 
 ```powershell
 # Baseline: the latest origin/main, built in a temporary worktree
@@ -56,6 +56,9 @@ comparison workflow, to run less.
 
 # Report: opens artifacts\Benchmark\local\reports\before-vs-after-<time>.html
 .\tools\Perf\perf.ps1 compare before after
+
+# Single-run report: opens artifacts\Benchmark\local\reports\after-<time>.html
+.\tools\Perf\perf.ps1 open after
 ```
 
 `run <name>` builds Release and benchmarks one source:
@@ -80,6 +83,10 @@ The report compares every case both runs measured with compatible settings on th
 build configuration. A case is a regression or improvement beyond ±15%. Cases only one run selected,
 cases that failed, and incompatible cases are listed without a delta. Conclusions apply only to the
 compared cases. There is no suite total.
+
+`open <name>` shows one run in the same layout: mean ± SD, median, CV and outcome for each
+benchmark, with expandable diagnostics. Failed and not-run cases show `—`, never a zero. `run`
+does not create a report; use `open` or `compare` afterwards.
 
 Local runs use 10 warmup and 10 measured iterations, set at the top of `tools\Perf\perf.ps1`; the
 threshold is `CaseComparer.ThresholdPercent`. Edit them by hand. With the default 10/10 counts,

@@ -2,14 +2,16 @@
 
 <#
 .SYNOPSIS
-Benchmarks Azclips builds locally and compares saved runs.
+Benchmarks Azclips builds locally, compares saved runs, and reports on a single run.
 
 .DESCRIPTION
 run <name>      Builds Release, benchmarks the working tree (or -Ref), and saves the run to
                 artifacts/Benchmark/local/runs/<name>. An existing run of that name is replaced
-                only after the new run completes.
+                only after the new run completes. It does not create a report.
 compare <a> <b> Compares two saved runs (a is the reference) and opens an HTML report from
                 artifacts/Benchmark/local/reports. It never builds the product or runs benchmarks.
+open <name>     Opens an HTML report of one saved run from artifacts/Benchmark/local/reports.
+                It never builds the product or runs benchmarks.
 
 Benchmarks measure client overhead only: HTTP is stubbed and authentication comes from a seeded
 cache. See tests/Benchmark/README.md.
@@ -22,11 +24,14 @@ cache. See tests/Benchmark/README.md.
 
 .EXAMPLE
 .\tools\Perf\perf.ps1 compare before after
+
+.EXAMPLE
+.\tools\Perf\perf.ps1 open after
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('run', 'compare')]
+    [ValidateSet('run', 'compare', 'open')]
     [string]$Command,
 
     [Parameter(Mandatory, Position = 1)]
@@ -73,6 +78,12 @@ function Get-SdkVersion([string]$SourceRoot) {
     finally {
         Pop-Location
     }
+}
+
+function New-PerfReportPath([string]$Stem) {
+    $reports = Join-Path $store 'reports'
+    New-Item -ItemType Directory -Force -Path $reports | Out-Null
+    Join-Path $reports ('{0}-{1}.html' -f $Stem, (Get-Date -Format 'yyyyMMdd-HHmmss'))
 }
 
 function Invoke-Run {
@@ -194,25 +205,36 @@ function Invoke-Compare {
     if ($Ref -or $Platform -or $Extension -or $Benchmark) {
         throw 'compare takes no -Ref, -Platform, -Extension or -Benchmark.'
     }
-
-    $available = Get-PerfRunNames -RunsRoot $runsRoot
     foreach ($runName in $First, $Second) {
-        Assert-PerfRunName $runName
-        if ($available -notcontains $runName) {
-            $list = if ($available) { $available -join ', ' } else { '(none)' }
-            throw "No saved run named '$runName'. Available runs: $list."
-        }
+        Assert-PerfRunExists -RunsRoot $runsRoot -Name $runName
     }
 
-    $reports = Join-Path $store 'reports'
-    New-Item -ItemType Directory -Force -Path $reports | Out-Null
-    $output = Join-Path $reports ('{0}-vs-{1}-{2}.html' -f $First, $Second, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-
+    $output = New-PerfReportPath "$First-vs-$Second"
     Invoke-PerfTool @('compare', '--before', (Join-Path $runsRoot $First), '--after', (Join-Path $runsRoot $Second), '--out', $output)
     Write-Host "[perf] Report: $output"
     Open-PerfReport $output
     0
 }
 
-$exitCode = if ($Command -eq 'run') { Invoke-Run } else { Invoke-Compare }
+function Invoke-Open {
+    if ($Second) {
+        throw "open takes one run name; got '$First' and '$Second'."
+    }
+    if ($Ref -or $Platform -or $Extension -or $Benchmark) {
+        throw 'open takes no -Ref, -Platform, -Extension or -Benchmark.'
+    }
+    Assert-PerfRunExists -RunsRoot $runsRoot -Name $First
+
+    $output = New-PerfReportPath $First
+    Invoke-PerfTool @('report', '--run', (Join-Path $runsRoot $First), '--out', $output)
+    Write-Host "[perf] Report: $output"
+    Open-PerfReport $output
+    0
+}
+
+$exitCode = switch ($Command) {
+    'run' { Invoke-Run }
+    'compare' { Invoke-Compare }
+    'open' { Invoke-Open }
+}
 exit $exitCode
