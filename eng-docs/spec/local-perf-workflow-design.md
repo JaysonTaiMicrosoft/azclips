@@ -1,12 +1,15 @@
 # Local performance workflow design
 
-Status: implemented.
+Status: implemented, except the single-run report (`open`), which is designed but not yet
+implemented.
 
 ## Goal
 
 Give developers a quick local loop for client-overhead performance:
 
 **benchmark a build → make changes → benchmark another build → compare the saved results.**
+
+Any single saved run can also be opened as its own report.
 
 The workflow reuses the existing BenchmarkDotNet host, harness, fixtures, and isolation in
 `tests\Benchmark`. It adds no new measurement engine. Benchmarks keep measuring client
@@ -23,16 +26,18 @@ Out of scope:
 
 ## Command line
 
-`tools\Perf\perf.ps1` exposes exactly two commands:
+`tools\Perf\perf.ps1` exposes exactly three commands:
 
 ```powershell
 .\tools\Perf\perf.ps1 run <name> [-Ref <main|sha>] [-Platform CLI|PS] [-Extension <extension>] [-Benchmark <selector>]
 .\tools\Perf\perf.ps1 compare <before> <after>
+.\tools\Perf\perf.ps1 open <name>
 ```
 
 There are no `baseline`, `save`, or `list` commands and no `-Profile` parameter. `compare`
-has no selection filters and no `-Open` switch; it always opens its report. A "baseline" is
-just the run passed as `compare`'s first argument.
+and `open` have no selection filters and no `-Open` switch; both always open their report.
+`run` does not create a report. A "baseline" is just the run passed as `compare`'s first
+argument.
 
 Examples:
 
@@ -40,6 +45,7 @@ Examples:
 .\tools\Perf\perf.ps1 run before -Ref main
 .\tools\Perf\perf.ps1 run after -Platform CLI -Extension Resources -Benchmark ListResourceGroups
 .\tools\Perf\perf.ps1 compare before after
+.\tools\Perf\perf.ps1 open after
 ```
 
 ### Hand-tuned constants
@@ -61,15 +67,15 @@ flowchart LR
   H -->|"BenchmarkDotNet JSON exports + logs"| P
   P -->|"normalize: cases + exports + context"| T["tools\Perf\Azclips.Perf.Tool<br/>(C#, no product refs)"]
   T -->|run.json| R["artifacts\Benchmark\local\runs\&lt;name&gt;\"]
-  P -->|"compare before after"| T
+  P -->|"compare before after / open name"| T
   T -->|HTML| Rep["artifacts\Benchmark\local\reports\"]
 ```
 
 | Unit | Responsibility |
 | --- | --- |
 | `tools\Perf\perf.ps1` | The only user entry point. Resolves the source, manages the temporary worktree, builds Release, invokes the host and the tool, publishes runs atomically, and opens reports. Contains no measurement or report logic. |
-| `tests\Benchmark` host | Gains the flags in [Host changes](#host-changes). It still measures; it does not write the run format. |
-| `tools\Perf\Azclips.Perf.Tool` | C# console app with no product references, so it builds in seconds. Internal verbs: `normalize` (case list + BenchmarkDotNet exports + run context → `run.json`) and `compare` (two runs → HTML report). It always runs from the invoking checkout, including for `-Ref` runs. |
+| `tests\Benchmark` host | Gains the flags in [Host changes](#host-changes). It still measures; it does not write the run format. Its `ChartGenerator` is removed, so it produces no HTML or summary JSON of its own: only BenchmarkDotNet's exports and sampled telemetry. |
+| `tools\Perf\Azclips.Perf.Tool` | C# console app with no product references, so it builds in seconds. Internal verbs: `normalize` (case list + BenchmarkDotNet exports + run context → `run.json`), `compare` (two runs → HTML report), and `report` (one run → HTML report). It always runs from the invoking checkout, including for `-Ref` runs. It is the only report generator. |
 | `tools\Perf\Azclips.Perf.Tool.Tests` | xUnit tests for normalization and comparison. In `azclips.slnx` the tool is under `/tools/Perf/` and its test project is in the `/tests/` folder, following `tools\Help`. |
 
 Results come from BenchmarkDotNet's own exports (post-processing), not from a run file
@@ -167,7 +173,8 @@ artifacts\Benchmark\local\
     bdn\        BenchmarkDotNet exports and logs
     bdn\telemetry\  sampled traces, kept for manual inspection only
     logs\       build.log, list-cases.log, host.log
-  reports\<before>-vs-<after>-<yyyyMMdd-HHmmss>.html
+  reports\<before>-vs-<after>-<yyyyMMdd-HHmmss>.html   compare
+  reports\<name>-<yyyyMMdd-HHmmss>.html                 open
 ```
 
 The store is in the invoking checkout for both working-tree and `-Ref` runs. `artifacts/`
@@ -301,6 +308,38 @@ or external assets:
 `compare` exits `0` regardless of verdicts, which are advisory. It exits non-zero when a run
 is missing (listing available runs), unreadable, or has an unsupported schema.
 
+## `open` and the single-run report
+
+`open <name>` loads one run, builds the tool incrementally, renders
+`reports\<name>-<yyyyMMdd-HHmmss>.html`, and opens it. Like `compare`, it never fetches, builds
+the product, or runs benchmarks, and it takes no filters. A missing run fails and lists the
+available runs; a second name or any of `-Ref`, `-Platform`, `-Extension`, or `-Benchmark` is
+rejected. An unreadable `run.json` or an unsupported schema makes the tool exit `2`, and no
+report is written.
+
+The report uses the same style and conventions as the comparison report, with one value
+column instead of before and after:
+
+1. **Headline:** "N of M expected cases succeeded.", or "No successful benchmarks." when none
+   did.
+2. **Run table:** name, commit, uncommitted-change marker and changed paths, source, selection,
+   settings, machine, OS, runtime, BenchmarkDotNet, host exit code, and creation time.
+3. **Coverage:** succeeded, failed, and not-run counts, and "Only selected cases are recorded."
+4. **Platform → extension sections**, collapsible. Headings show counts, for example
+   `Resources — 3 succeeded · 1 failed`.
+5. **Benchmark rows:** display name (id on hover), mean ± SD, median, CV%, and outcome. Failed
+   and not-run cases show `—` in every value column, never `0`.
+6. **Row diagnostics**, expandable: outcome and reason, n, min, max, 99.9% confidence
+   interval, allocated bytes, settings, and relative links to the export and log.
+
+### Shared report parts
+
+Both writers use `Report\HtmlParts.cs` for the CSS, HTML escaping, the `—` marker, the settings
+description, evidence links, the page header and footer, and the row definitions of the run
+table and the diagnostics table. Each row definition is a label plus a value function over a
+run or a case; the comparison writer renders it with two value columns, and the single-run
+writer (`Report\RunReportWriter.cs`) with one. The comparison report's output does not change.
+
 ## Errors
 
 | Situation | Behavior |
@@ -321,6 +360,10 @@ is missing (listing available runs), unreadable, or has an unsupported schema.
   - Compare: each classification status; ±15% verdict boundaries; run-level machine
     mismatch makes every case incompatible; "No comparable benchmarks."; a missing case
     never yields a zero delta.
+  - Single-run report: headline counts and "No successful benchmarks."; failed and not-run
+    rows show `—`, never `0`; platform → extension grouping; escaping; export and log links;
+    the `report` verb writes the file with links relative to the reports directory. The
+    existing comparison-report tests pass unchanged, which guards the shared-parts refactor.
 - `tests\Benchmark.Tests`: selector resolution and validation (method and `Class.Method`,
   extension intersection, unknown names), and the 5,000/5,000 defaults when no override is
   given.
@@ -332,10 +375,12 @@ is missing (listing available runs), unreadable, or has an unsupported schema.
 ## Documentation
 
 - `tests\Benchmark\README.md`: the new host options, and a "Compare local changes" section
-  covering both commands, storage, report interpretation, and the hand-tuned constants.
+  covering the three commands, storage, report interpretation, and the hand-tuned constants.
 - `eng-docs\spec\benchmark-workflows.md`: `[MeasurementCounts]`, the `BenchmarkConfigFactory`
   and `Selection\` layers, and a link to this design doc with a note that cached-authentication
-  and timing-boundary behavior is unchanged. The run schema is documented here only.
+  and timing-boundary behavior is unchanged. The run schema is documented here only. It no
+  longer lists `ChartGenerator` or its chart files, and points to `perf.ps1 open` for
+  per-run reports.
 
 ## Decisions
 
@@ -352,3 +397,6 @@ is missing (listing available runs), unreadable, or has an unsupported schema.
 | `-Ref` worktree cleanup | Remove on success; keep on failure. |
 | Measurement counts | 10 warmup, 10 measured, edited by hand. |
 | Git warnings | Never recorded as changed paths; `perf.ps1` keeps git's stderr out of command output. |
+| Single-run report | `open <name>`, tables only, same style as the comparison report; `run` does not create one. |
+| Report generator | Only `Azclips.Perf.Tool`; the benchmark host's `ChartGenerator` is removed. |
+| Shared report code | `HtmlParts` holds the styling, escaping, links, and run-table and diagnostics row definitions used by both writers. |
