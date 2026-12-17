@@ -23,12 +23,9 @@ internal static class CompareCommand
 
         Directory.CreateDirectory(reportDirectory);
         File.WriteAllText(output, HtmlReportWriter.Render(
-            before, after, result, Href(reportDirectory, beforeDirectory), Href(reportDirectory, afterDirectory)));
+            before, after, result, HtmlParts.RelativeHref(reportDirectory, beforeDirectory), HtmlParts.RelativeHref(reportDirectory, afterDirectory)));
 
         Console.WriteLine($"[perf] {HtmlReportWriter.Headline(result)}");
         return 0;
     }
-
-    private static string Href(string from, string to) =>
-        Path.GetRelativePath(from, to).Replace('\\', '/').TrimEnd('/') + "/";
 }

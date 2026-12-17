@@ -338,7 +338,9 @@ Both writers use `Report\HtmlParts.cs` for the CSS, HTML escaping, the `—` mar
 description, evidence links, the page header and footer, and the row definitions of the run
 table and the diagnostics table. Each row definition is a label plus a value function over a
 run or a case; the comparison writer renders it with two value columns, and the single-run
-writer (`Report\RunReportWriter.cs`) with one. The comparison report's output does not change.
+writer (`Report\RunReportWriter.cs`) with one. The comparison report's output is unchanged
+except that its run table gains a "Host exit code" row, because both reports share the row
+definitions.
 
 ## Errors
 

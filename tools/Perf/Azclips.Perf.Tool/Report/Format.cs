@@ -32,5 +32,5 @@ internal static class Format
         (statistics.StdDev / statistics.Mean * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%";
 
     internal static string Bytes(double? bytes) =>
-        bytes is { } value ? value.ToString("N0", CultureInfo.InvariantCulture) + " B" : HtmlReportWriter.Missing;
+        bytes is { } value ? value.ToString("N0", CultureInfo.InvariantCulture) + " B" : HtmlParts.Missing;
 }
