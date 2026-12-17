@@ -40,11 +40,27 @@ public class HtmlReportWriterTests
             Run("before", [Case("List", 10_000_000), Case("Get", 10_000_000)]),
             Run("after", [Case("List", 11_000_000)], selection: new Selection(null, null, "List")));
 
-        var start = html.IndexOf("<tr class=\"unmatched\"", StringComparison.Ordinal);
-        var row = html[start..html.IndexOf("</tr>", start, StringComparison.Ordinal)];
-        Assert.Contains("Before only — not selected", row);
-        Assert.Contains("<td class=\"num\">—</td><td class=\"num\">—</td><td class=\"num\">—</td>", row);
+        var start = html.IndexOf("<details class=\"case unmatched\"", StringComparison.Ordinal);
+        var row = html[start..html.IndexOf("</details>", start, StringComparison.Ordinal)];
+        Assert.Contains("<p><b>Before only — not selected</b></p>", row);
+        Assert.Contains("<span class=\"num\">—</span><span class=\"num\"><span class=\"chip status\">Before only</span></span>", row);
         Assert.DoesNotContain("+0", row);
+    }
+
+    [Fact]
+    public void Render_OrdersWorstRegressionFirstThenRowsWithoutADelta()
+    {
+        var html = Render(
+            Run("before", [Case("Faster", 10e6), Case("Same", 10e6), Case("Slower", 10e6), Case("Broken", 10e6)]),
+            Run("after", [Case("Faster", 7e6), Case("Same", 10e6), Case("Slower", 13e6), Case("Broken", null, CaseOutcome.Failed)]));
+
+        var order = new[] { "Slower", "Same", "Faster", "Broken" }
+            .Select(method => html.IndexOf($">{method}</span>", StringComparison.Ordinal))
+            .ToArray();
+        Assert.All(order, index => Assert.True(index >= 0, "each case is listed under its name without the platform prefix"));
+        Assert.Equal(order.Order(), order);
+        Assert.Contains("<span class=\"chip regression\" title=\"+3.00 ms\">+30.0%</span>", html);
+        Assert.Contains("<span class=\"chip improvement\" title=\"−3.00 ms\">-30.0%</span>", html);
     }
 
     [Fact]
@@ -54,11 +70,11 @@ public class HtmlReportWriterTests
 
         var html = Render(Run("before", cases), Run("after", cases));
 
-        var cli = html.IndexOf("<h2>CLI", StringComparison.Ordinal);
-        var compute = html.IndexOf("<h3>Compute", StringComparison.Ordinal);
-        var ps = html.IndexOf("<h2>PS", StringComparison.Ordinal);
-        Assert.True(cli >= 0 && cli < compute && compute < ps, "CLI, then its Compute extension, then PS");
-        Assert.Contains("Resources — 1 compared · 1 unchanged", html);
+        var cli = html.IndexOf("<h2>CLI</h2>", StringComparison.Ordinal);
+        var compute = html.IndexOf("<h3>Compute</h3>", StringComparison.Ordinal);
+        var resources = html.IndexOf("<h3>Resources</h3>", StringComparison.Ordinal);
+        var ps = html.IndexOf("<h2>PS</h2>", StringComparison.Ordinal);
+        Assert.True(cli >= 0 && cli < compute && compute < resources && resources < ps, "CLI, then its extensions in order, then PS");
     }
 
     [Fact]

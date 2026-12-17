@@ -82,10 +82,15 @@ BenchmarkDotNet warning that the project is located in a temp directory.
 The report compares every case both runs measured with compatible settings on the same machine and
 build configuration. A case is a regression or improvement beyond ±15%. Cases only one run selected,
 cases that failed, and incompatible cases are listed without a delta. Conclusions apply only to the
-compared cases. There is no suite total.
+compared cases. There is no suite total. Each extension uses the single-run layout below with two
+lanes per case on a shared axis: before in grey above after, coloured red for a regression, green
+for an improvement and blue when unchanged. Rows run from the worst regression to the best
+improvement, then cases without a delta; click a row for a before/after diagnostics table.
 
-`open <name>` shows one run in the same layout: mean ± SD, median, CV and outcome for each
-benchmark, with expandable diagnostics. Failed and not-run cases show `—`, never a zero. `run`
+`open <name>` shows one run in the same conventions. Each extension lists its cases slowest first,
+one row each: a range glyph on a shared axis (a bar from zero to the mean, a min–max whisker and a
+median tick), then mean ± SD, median and CV. Click a row for its diagnostics. Failed and not-run
+cases come last and show their outcome and `—`, never a zero. `run`
 does not create a report; use `open` or `compare` afterwards.
 
 Local runs use 10 warmup and 10 measured iterations, set at the top of `tools\Perf\perf.ps1`; the

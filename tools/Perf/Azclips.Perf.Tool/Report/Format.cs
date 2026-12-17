@@ -18,6 +18,18 @@ internal static class Format
         return (nanoseconds / scale).ToString("N" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) + " " + unit;
     }
 
+    /// <summary>An axis tick: one unit for the whole axis, chosen by its largest tick, without trailing zeros.</summary>
+    internal static string AxisDuration(double nanoseconds, double axisMax)
+    {
+        if (nanoseconds == 0)
+        {
+            return "0";
+        }
+
+        var (scale, unit, _) = s_units.FirstOrDefault(u => axisMax >= u.Scale, s_units[^1]);
+        return (nanoseconds / scale).ToString("0.##", CultureInfo.InvariantCulture) + " " + unit;
+    }
+
     internal static string SignedDuration(double nanoseconds) =>
         (nanoseconds < 0 ? "−" : "+") + Duration(Math.Abs(nanoseconds));
 

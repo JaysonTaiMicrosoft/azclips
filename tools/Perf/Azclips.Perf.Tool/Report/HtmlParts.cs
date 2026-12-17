@@ -32,11 +32,49 @@ internal static class HtmlParts
         .banner { padding: .5rem .75rem; border-radius: 6px; }
         .banner.incompatible { background: #ffebe9; }
         .banner.warning { background: #fff8c5; }
-        tr.regression td:last-child { background: #ffebe9; font-weight: 600; }
-        tr.improvement td:last-child { background: #dafbe1; font-weight: 600; }
-        tr.failed td:last-child, tr.incompatible td:last-child { background: #fff8c5; }
-        tr.unmatched td { color: #656d76; }
-        tr.diagnostics > td { border-top: none; }
+        .key { color: #656d76; font-size: .8rem; }
+        .key i { display: inline-block; vertical-align: middle; margin: 0 .3rem 0 .6rem; }
+        .key i.k-bar { width: 16px; height: 8px; background: rgba(84, 174, 255, .55); }
+        .key i.k-whisker { width: 16px; height: 1.5px; background: #1f2328; }
+        .key i.k-median { width: 2.5px; height: 12px; background: #0969da; }
+        .key i.k-before { width: 16px; height: 8px; background: rgba(140, 149, 159, .45); }
+        .key i.k-regression { width: 16px; height: 8px; background: rgba(207, 34, 46, .6); }
+        .key i.k-improvement { width: 16px; height: 8px; background: rgba(26, 127, 55, .6); }
+        .key i.k-unchanged { width: 16px; height: 8px; background: rgba(9, 105, 218, .6); }
+        .cases { border: 1px solid #d0d7de; border-radius: 8px; overflow: hidden; margin: .5rem 0 1rem; max-width: 1100px; font-size: .9rem; }
+        .case-row { display: grid; grid-template-columns: minmax(7rem, 14rem) minmax(12rem, 1fr) 7rem 5rem 3.5rem 1rem; gap: .75rem; align-items: center; padding: .4rem .75rem; }
+        .cases.compare .case-row { grid-template-columns: minmax(6rem, 11rem) minmax(10rem, 1fr) 6rem 6rem 5.5rem 1rem; }
+        .case-row .num { text-align: right; font-variant-numeric: tabular-nums; }
+        .case-head { background: #f6f8fa; font-size: .75rem; font-weight: 600; color: #656d76; border-bottom: 1px solid #d0d7de; }
+        details.case { border-bottom: 1px solid #eaeef2; }
+        details.case:last-child { border-bottom: none; }
+        details.case > summary { list-style: none; margin: 0; }
+        details.case > summary::-webkit-details-marker { display: none; }
+        details.case > summary:hover { background: #f6f8fa; }
+        details.case.failed .name, details.case.incompatible .name, details.case.unmatched .name { color: #9a6700; }
+        .sd { display: block; color: #656d76; font-size: .75rem; line-height: 1.1; }
+        .plot { position: relative; }
+        .plot svg { display: block; width: 100%; height: 22px; }
+        .plot.lanes svg { height: 30px; }
+        .plot .outcome { position: absolute; left: 6px; top: 1px; color: #9a6700; font-style: italic; white-space: nowrap; }
+        .plot.lanes .outcome { left: auto; right: 4px; top: 6px; background: rgba(255, 255, 255, .85); padding: 0 4px; }
+        .chip { display: inline-block; font-size: .8rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+        .chip.regression { background: #ffebe9; color: #cf222e; }
+        .chip.improvement { background: #dafbe1; color: #1a7f37; }
+        .chip.unchanged { background: #eaeef2; color: #57606a; }
+        .chip.status { background: #fff8c5; color: #9a6700; font-weight: 500; }
+        .compare-diagnostics { background: #f6f8fa; padding: .6rem .75rem .8rem 1.5rem; font-size: .8rem; }
+        .compare-diagnostics p, .compare-diagnostics ul { margin: 0 0 .4rem; }
+        .compare-diagnostics table { margin: 0; background: white; }
+        .axis { position: relative; height: 1rem; font-weight: 400; container-type: inline-size; }
+        .axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+        .axis span:first-child { transform: none; }
+        @container (max-width: 260px) { .axis span:nth-child(even) { visibility: hidden; } }
+        .chevron { color: #8c959f; transition: transform .15s; }
+        details.case[open] .chevron { transform: rotate(90deg); }
+        dl.diagnostics { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .5rem 1rem; margin: 0; padding: .6rem .75rem .8rem 1.5rem; background: #f6f8fa; font-size: .8rem; }
+        dl.diagnostics dt { color: #656d76; }
+        dl.diagnostics dd { margin: 0; font-variant-numeric: tabular-nums; }
         """;
 
     /// <summary>The rows of the run table, in display order.</summary>
@@ -120,6 +158,15 @@ internal static class HtmlParts
 
     internal static string DescribeSettings(CaseSettings s) =>
         $"{s.WarmupCount} warmup, {s.IterationCount} measured, {s.InvocationCount} invocation, unroll {s.UnrollFactor}, outliers {s.OutlierMode}";
+
+    /// <summary>The display name without its platform prefix (<c>CLI: </c>), which the section heading already shows.</summary>
+    internal static string ShortName(string displayName, string platform)
+    {
+        var prefix = platform + ": ";
+        return displayName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && displayName.Length > prefix.Length
+            ? displayName[prefix.Length..]
+            : displayName;
+    }
 
     internal static string Plural(int count, string noun) => $"{count} {noun}{(count == 1 ? "" : "s")}";
 

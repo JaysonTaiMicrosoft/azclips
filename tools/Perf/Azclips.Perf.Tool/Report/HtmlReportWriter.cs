@@ -11,8 +11,8 @@ namespace Azclips.Perf.Tool.Report;
 
 /// <summary>
 /// The comparison report: a self-contained HTML file with inline CSS, native &lt;details&gt;, no scripts
-/// or external assets. Expands platform → extension → benchmark → diagnostics. There is deliberately
-/// no summed suite score.
+/// or external assets. Expands platform → extension → case → diagnostics, in the single-run report's
+/// layout with before and after drawn as twin lanes. There is deliberately no summed suite score.
 /// </summary>
 internal static class HtmlReportWriter
 {
@@ -39,10 +39,10 @@ internal static class HtmlReportWriter
 
         foreach (var platform in result.Rows.GroupBy(r => r.Platform, StringComparer.Ordinal))
         {
-            html.AppendLine($"<details open><summary><h2>{E(platform.Key)} — {E(Counts(platform.ToArray()))}</h2></summary>");
+            html.AppendLine($"<details open><summary><h2>{E(platform.Key)}</h2></summary>");
             foreach (var extension in platform.GroupBy(r => r.Extension, StringComparer.OrdinalIgnoreCase))
             {
-                html.AppendLine($"<details open class=\"extension\"><summary><h3>{E(extension.Key)} — {E(Counts(extension.ToArray()))}</h3></summary>");
+                html.AppendLine($"<details open class=\"extension\"><summary><h3>{E(extension.Key)}</h3></summary>");
                 AppendCases(html, extension.ToArray(), beforeHref, afterHref);
                 html.AppendLine("</details>");
             }
@@ -79,31 +79,61 @@ internal static class HtmlReportWriter
         }
         html.AppendLine("</tbody></table>")
             .AppendLine($"<p>Conclusions apply only to the {result.ComparedCount} compared case{(result.ComparedCount == 1 ? "" : "s")}.</p>");
+        if (result.Rows.Any(r => r.Before?.Statistics is not null || r.After?.Statistics is not null))
+        {
+            html.AppendLine("<p class=\"key\"><i class=\"k-before\"></i>before (top lane) · after (bottom lane): " +
+                "<i class=\"k-regression\"></i>regression <i class=\"k-improvement\"></i>improvement <i class=\"k-unchanged\"></i>unchanged · " +
+                "<i class=\"k-whisker\"></i>min–max <i class=\"k-median\"></i>median · worst regression first · click a row for diagnostics</p>");
+        }
     }
 
+    /// <summary>
+    /// One row per case: compared cases from the largest regression to the largest improvement, then
+    /// the rest. Each row draws before and after as <see cref="RangeChart.Lanes"/> on a shared axis and
+    /// expands to a before/after diagnostics table.
+    /// </summary>
     private static void AppendCases(StringBuilder html, IReadOnlyList<ComparisonRow> rows, string beforeHref, string afterHref)
     {
-        html.AppendLine("<table><thead><tr><th>Benchmark</th><th>Before</th><th>After</th><th>Δ</th><th>Δ%</th>" +
-                        "<th>CV before</th><th>CV after</th><th>Result</th></tr></thead><tbody>");
-        foreach (var row in rows)
+        var ordered = rows
+            .Where(r => r.Status == CaseStatus.Compared)
+            .OrderByDescending(r => r.DeltaPercent)
+            .ThenBy(r => r.Key, StringComparer.Ordinal)
+            .Concat(rows.Where(r => r.Status != CaseStatus.Compared))
+            .ToArray();
+        var scale = RangeChart.Scale(rows.SelectMany(r => new[] { r.Before, r.After }));
+
+        html.AppendLine("<div class=\"cases compare\"><div class=\"case-row case-head\"><span>Benchmark</span>" +
+            (scale is null ? "<span></span>" : RangeChart.Axis(scale)) +
+            "<span class=\"num\">Before</span><span class=\"num\">After</span><span class=\"num\">Δ</span><span></span></div>");
+        foreach (var row in ordered)
         {
+            // The chip names the status; the full label overlays only rows with nothing to draw.
+            var label = row.Before?.Statistics is null && row.After?.Statistics is null ? StatusLabel(row.Status) : null;
             html.AppendLine(
-                $"<tr class=\"{CssClass(row)}\"><td title=\"{E(row.Key)}\">{E(row.DisplayName)}</td>" +
-                $"<td class=\"num\">{E(Stat(row.Before, Format.Measurement))}</td>" +
-                $"<td class=\"num\">{E(Stat(row.After, Format.Measurement))}</td>" +
-                $"<td class=\"num\">{E(row.DeltaNs is { } delta ? Format.SignedDuration(delta) : Missing)}</td>" +
-                $"<td class=\"num\">{E(row.DeltaPercent is { } percent ? Format.Percent(percent) : Missing)}</td>" +
-                $"<td class=\"num\">{E(Stat(row.Before, Format.Cv))}</td>" +
-                $"<td class=\"num\">{E(Stat(row.After, Format.Cv))}</td>" +
-                $"<td>{E(Label(row))}</td></tr>");
+                $"<details class=\"case {CssClass(row)}\"><summary class=\"case-row\">" +
+                $"<span class=\"name\" title=\"{E(row.Key)}\">{E(ShortName(row.DisplayName, row.Platform))}</span>" +
+                RangeChart.Lanes(row.Before, row.After, scale, VerdictColor(row.Verdict), label) +
+                $"<span class=\"num\">{MeanSd(row.Before)}</span><span class=\"num\">{MeanSd(row.After)}</span>" +
+                $"<span class=\"num\">{Chip(row)}</span><span class=\"chevron\">›</span></summary>");
             AppendDiagnostics(html, row, beforeHref, afterHref);
+            html.AppendLine("</details>");
         }
-        html.AppendLine("</tbody></table>");
+        html.AppendLine("</div>");
     }
 
     private static void AppendDiagnostics(StringBuilder html, ComparisonRow row, string beforeHref, string afterHref)
     {
-        html.AppendLine("<tr class=\"diagnostics\"><td colspan=\"8\"><details><summary>Diagnostics</summary>");
+        html.AppendLine("<div class=\"compare-diagnostics\">");
+        if (row is { DeltaNs: { } delta, DeltaPercent: { } percent, Verdict: { } verdict })
+        {
+            var threshold = CaseComparer.ThresholdPercent.ToString("0", CultureInfo.InvariantCulture);
+            html.AppendLine($"<p>Δ {E(Format.SignedDuration(delta))} ({E(Format.Percent(percent))}) · <b>{verdict}</b> " +
+                $"{(verdict == Verdict.Unchanged ? "within" : "beyond")} ±{threshold}%</p>");
+        }
+        else
+        {
+            html.AppendLine($"<p><b>{E(StatusLabel(row.Status))}</b></p>");
+        }
         if (row.Notes.Count > 0)
         {
             html.AppendLine("<ul>");
@@ -117,11 +147,34 @@ internal static class HtmlReportWriter
         AppendTableHead(html, ["Before", "After"]);
         AppendFieldRows<CaseRecord>(html, DiagnosticFields, [row.Before, row.After]);
         AppendEvidenceRow(html, [(row.Before, beforeHref), (row.After, afterHref)]);
-        html.AppendLine("</tbody></table></details></td></tr>");
+        html.AppendLine("</tbody></table></div>");
     }
 
-    private static string Label(ComparisonRow row) =>
-        row.Status == CaseStatus.Compared ? row.Verdict!.Value.ToString() : StatusLabel(row.Status);
+    /// <summary>Already-escaped HTML: mean with the standard deviation beneath, or <see cref="HtmlParts.Missing"/>.</summary>
+    private static string MeanSd(CaseRecord? record) =>
+        record?.Statistics is { } s
+            ? $"{E(Format.Duration(s.Mean))}<span class=\"sd\">± {E(Format.Duration(s.StdDev))}</span>"
+            : E(Missing);
+
+    /// <summary>Already-escaped HTML: the Δ% coloured by verdict, or a short status for rows without a delta.</summary>
+    private static string Chip(ComparisonRow row) =>
+        row is { DeltaPercent: { } percent, DeltaNs: { } delta, Verdict: { } verdict }
+            ? $"<span class=\"chip {verdict.ToString().ToLowerInvariant()}\" title=\"{E(Format.SignedDuration(delta))}\">{E(Format.Percent(percent))}</span>"
+            : $"<span class=\"chip status\">{E(ShortStatus(row.Status))}</span>";
+
+    private static string VerdictColor(Verdict? verdict) => verdict switch
+    {
+        Verdict.Regression => "#cf222e",
+        Verdict.Improvement => "#1a7f37",
+        _ => "#0969da",
+    };
+
+    private static string ShortStatus(CaseStatus status) => status switch
+    {
+        CaseStatus.BeforeOnlyNotSelected or CaseStatus.BeforeOnlyMissing => "Before only",
+        CaseStatus.AfterOnlyNotSelected or CaseStatus.AfterOnlyMissing => "After only",
+        _ => StatusLabel(status),
+    };
 
     private static string StatusLabel(CaseStatus status) => status switch
     {
@@ -142,33 +195,4 @@ internal static class HtmlReportWriter
         CaseStatus.Failed => "failed",
         _ => "unmatched",
     };
-
-    private static string Counts(IReadOnlyList<ComparisonRow> rows)
-    {
-        var parts = new List<string> { $"{rows.Count(r => r.Status == CaseStatus.Compared)} compared" };
-        Add(rows.Count(r => r.Verdict == Verdict.Regression), "regression");
-        Add(rows.Count(r => r.Verdict == Verdict.Improvement), "improvement");
-        AddRaw(rows.Count(r => r.Verdict == Verdict.Unchanged), "unchanged");
-        AddRaw(rows.Count(r => r.Status == CaseStatus.Incompatible), "incompatible");
-        AddRaw(rows.Count(r => r.Status == CaseStatus.Failed), "failed");
-        AddRaw(rows.Count(r => r.Status is CaseStatus.BeforeOnlyNotSelected or CaseStatus.BeforeOnlyMissing), "before only");
-        AddRaw(rows.Count(r => r.Status is CaseStatus.AfterOnlyNotSelected or CaseStatus.AfterOnlyMissing), "after only");
-        return string.Join(" · ", parts);
-
-        void Add(int count, string noun)
-        {
-            if (count > 0)
-            {
-                parts.Add(Plural(count, noun));
-            }
-        }
-
-        void AddRaw(int count, string label)
-        {
-            if (count > 0)
-            {
-                parts.Add($"{count} {label}");
-            }
-        }
-    }
 }

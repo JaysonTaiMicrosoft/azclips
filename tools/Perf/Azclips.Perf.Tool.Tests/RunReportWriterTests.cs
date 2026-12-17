@@ -13,9 +13,9 @@ public class RunReportWriterTests
 
     private static string RowOf(string html, string rowClass)
     {
-        var start = html.IndexOf($"<tr class=\"{rowClass}\"", StringComparison.Ordinal);
-        Assert.True(start >= 0, $"no <tr class=\"{rowClass}\"> row");
-        return html[start..html.IndexOf("</tr>", start, StringComparison.Ordinal)];
+        var start = html.IndexOf($"<details class=\"case {rowClass}\"", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"no {rowClass} case row");
+        return html[start..html.IndexOf("</details>", start, StringComparison.Ordinal)];
     }
 
     [Fact]
@@ -38,10 +38,10 @@ public class RunReportWriterTests
     {
         var row = RowOf(Render(Run("after", [Case("List", 10_000_000)])), "succeeded");
 
-        Assert.Contains("10.00 ms ± 500.0 µs", row);
-        Assert.Contains("<td class=\"num\">10.00 ms</td>", row);
-        Assert.Contains("<td class=\"num\">5.0%</td>", row);
-        Assert.Contains("<td>Succeeded</td>", row);
+        Assert.Contains("<span class=\"num\">10.00 ms<span class=\"sd\">± 500.0 µs</span></span>", row);
+        Assert.Contains("<span class=\"num\">10.00 ms</span>", row);
+        Assert.Contains("<span class=\"num\">5.0%</span>", row);
+        Assert.Contains("<dt>Outcome</dt><dd>Succeeded</dd>", row);
     }
 
     [Fact]
@@ -49,13 +49,14 @@ public class RunReportWriterTests
     {
         var row = RowOf(Render(Run("after", [Case("List", null, CaseOutcome.Failed)])), "failed");
 
-        Assert.Contains("<td class=\"num\">—</td><td class=\"num\">—</td><td class=\"num\">—</td>", row);
-        Assert.Contains("<td>Failed</td>", row);
+        Assert.Contains("<span class=\"num\">—</span><span class=\"num\">—</span><span class=\"num\">—</span>", row);
+        Assert.Contains("<span class=\"outcome\">Failed</span>", row);
+        Assert.DoesNotContain("<rect", row);
         Assert.DoesNotContain("0 ns", row);
     }
 
     [Fact]
-    public void Render_GroupsByPlatformThenExtensionWithOutcomeCounts()
+    public void Render_GroupsByPlatformThenExtension()
     {
         var html = Render(Run("after",
         [
@@ -65,14 +66,42 @@ public class RunReportWriterTests
             Case("List", 1e7, platform: "PS"),
         ]));
 
-        var cli = html.IndexOf("<h2>CLI", StringComparison.Ordinal);
-        var compute = html.IndexOf("<h3>Compute", StringComparison.Ordinal);
-        var ps = html.IndexOf("<h2>PS", StringComparison.Ordinal);
-        Assert.True(cli >= 0 && cli < compute && compute < ps, "CLI, then its Compute extension, then PS");
-        Assert.Contains("<h3>Resources — 1 succeeded · 1 failed</h3>", html);
-        Assert.Contains("<h2>CLI — 2 succeeded · 1 failed</h2>", html);
+        var cli = html.IndexOf("<h2>CLI</h2>", StringComparison.Ordinal);
+        var compute = html.IndexOf("<h3>Compute</h3>", StringComparison.Ordinal);
+        var resources = html.IndexOf("<h3>Resources</h3>", StringComparison.Ordinal);
+        var ps = html.IndexOf("<h2>PS</h2>", StringComparison.Ordinal);
+        Assert.True(cli >= 0 && cli < compute && compute < resources && resources < ps, "CLI, then its extensions in order, then PS");
     }
 
+    [Fact]
+    public void Render_ListsCasesSlowestFirstThenCasesWithoutStatistics()
+    {
+        var html = Render(Run("after",
+        [
+            Case("Get", 2e6),
+            Case("Delete", null, CaseOutcome.Failed),
+            Case("List", 9e6),
+            Case("Create", null, CaseOutcome.NotRun),
+        ]));
+
+        // Cases without statistics keep the report's class/method order after the measured ones.
+        var order = new[] { "List", "Get", "Create", "Delete" }
+            .Select(method => html.IndexOf($"<span class=\"name\" title=\"CLI/Resources/ResourceGroupBenchmarks.{method}\">{method}</span>", StringComparison.Ordinal))
+            .ToArray();
+        Assert.All(order, index => Assert.True(index >= 0, "each case is listed under its name without the platform prefix"));
+        Assert.Equal(order.Order(), order);
+        Assert.Contains("<span class=\"outcome\">Not run</span>", html);
+    }
+
+    [Fact]
+    public void Render_ExtensionWithoutStatistics_HasNoAxis()
+    {
+        var html = Render(Run("after", [Case("List", null, CaseOutcome.Failed)]));
+
+        Assert.DoesNotContain("class=\"axis\"", html);
+        Assert.DoesNotContain("class=\"key\"", html);
+        Assert.Contains("<span class=\"outcome\">Failed</span>", html);
+    }
     [Fact]
     public void Render_ShowsRunDetailsCoverageAndEvidenceLinks()
     {

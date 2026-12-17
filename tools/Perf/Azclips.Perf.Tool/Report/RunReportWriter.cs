@@ -9,13 +9,12 @@ namespace Azclips.Perf.Tool.Report;
 
 /// <summary>
 /// The single-run report: the comparison report's layout and conventions with one value column.
-/// Expands platform → extension → benchmark → diagnostics. Failed and not-run cases show
+/// Expands platform → extension → case → diagnostics. Each extension lists its cases slowest
+/// first with a <see cref="RangeChart"/> glyph. Failed and not-run cases show
 /// <see cref="HtmlParts.Missing"/>, never a zero.
 /// </summary>
 internal static class RunReportWriter
 {
-    private const string DiagnosticsColumn = "Value";
-
     internal static string Render(RunRecord run, string runHref)
     {
         var html = Begin(run.Name, run.Name);
@@ -36,11 +35,12 @@ internal static class RunReportWriter
             .ThenBy(c => c.Key, StringComparer.Ordinal);
         foreach (var platform in ordered.GroupBy(c => c.Platform, StringComparer.Ordinal))
         {
-            html.AppendLine($"<details open><summary><h2>{E(platform.Key)} — {E(Counts(platform.ToArray()))}</h2></summary>");
+            html.AppendLine($"<details open><summary><h2>{E(platform.Key)}</h2></summary>");
             foreach (var extension in platform.GroupBy(c => c.Extension, StringComparer.OrdinalIgnoreCase))
             {
-                html.AppendLine($"<details open class=\"extension\"><summary><h3>{E(extension.Key)} — {E(Counts(extension.ToArray()))}</h3></summary>");
-                AppendCases(html, extension.ToArray(), runHref);
+                var cases = extension.ToArray();
+                html.AppendLine($"<details open class=\"extension\"><summary><h3>{E(extension.Key)}</h3></summary>");
+                AppendCases(html, cases, runHref);
                 html.AppendLine("</details>");
             }
             html.AppendLine("</details>");
@@ -66,47 +66,50 @@ internal static class RunReportWriter
         }
         html.AppendLine("</tbody></table>")
             .AppendLine("<p>Only selected cases are recorded.</p>");
+        if (run.Cases.Any(c => c.Statistics is not null))
+        {
+            html.AppendLine("<p class=\"key\"><i class=\"k-bar\"></i>mean <i class=\"k-whisker\"></i>min–max <i class=\"k-median\"></i>median · slowest first · hover a range for its numbers, click a row for diagnostics</p>");
+        }
     }
 
+    /// <summary>
+    /// One row per case, slowest first, then cases without statistics. Each row is a summary
+    /// that expands to the case's diagnostics; the header carries the shared range axis.
+    /// </summary>
     private static void AppendCases(StringBuilder html, IReadOnlyList<CaseRecord> cases, string runHref)
     {
-        html.AppendLine("<table><thead><tr><th>Benchmark</th><th>Mean ± SD</th><th>Median</th><th>CV</th><th>Outcome</th></tr></thead><tbody>");
-        foreach (var record in cases)
+        var rows = cases
+            .Where(c => c.Statistics is not null)
+            .OrderByDescending(c => c.Statistics!.Mean)
+            .ThenBy(c => c.Key, StringComparer.Ordinal)
+            .Concat(cases.Where(c => c.Statistics is null))
+            .ToArray();
+        var scale = RangeChart.Scale(rows);
+
+        html.AppendLine("<div class=\"cases\"><div class=\"case-row case-head\"><span>Benchmark</span>" +
+            (scale is null ? "<span></span>" : RangeChart.Axis(scale)) +
+            "<span class=\"num\">Mean ± SD</span><span class=\"num\">Median</span><span class=\"num\">CV</span><span></span></div>");
+        foreach (var record in rows)
         {
             var rowClass = record.Outcome == CaseOutcome.Succeeded ? "succeeded" : "failed";
+            var meanSd = record.Statistics is { } s
+                ? $"{E(Format.Duration(s.Mean))}<span class=\"sd\">± {E(Format.Duration(s.StdDev))}</span>"
+                : E(Missing);
             html.AppendLine(
-                $"<tr class=\"{rowClass}\"><td title=\"{E(record.Key)}\">{E(record.DisplayName)}</td>" +
-                $"<td class=\"num\">{E(Stat(record, Format.Measurement))}</td>" +
-                $"<td class=\"num\">{E(Stat(record, s => Format.Duration(s.Median)))}</td>" +
-                $"<td class=\"num\">{E(Stat(record, Format.Cv))}</td>" +
-                $"<td>{E(OutcomeLabel(record.Outcome))}</td></tr>");
-
-            html.AppendLine("<tr class=\"diagnostics\"><td colspan=\"5\"><details><summary>Diagnostics</summary>");
-            AppendTableHead(html, [DiagnosticsColumn]);
-            AppendFieldRows<CaseRecord>(html, DiagnosticFields, [record]);
-            AppendEvidenceRow(html, [(record, runHref)]);
-            html.AppendLine("</tbody></table></details></td></tr>");
+                $"<details class=\"case {rowClass}\"><summary class=\"case-row\">" +
+                $"<span class=\"name\" title=\"{E(record.Key)}\">{E(ShortName(record.DisplayName, record.Platform))}</span>" +
+                RangeChart.Glyph(record, scale) +
+                $"<span class=\"num\">{meanSd}</span>" +
+                $"<span class=\"num\">{E(Stat(record, s => Format.Duration(s.Median)))}</span>" +
+                $"<span class=\"num\">{E(Stat(record, Format.Cv))}</span>" +
+                "<span class=\"chevron\">›</span></summary><dl class=\"diagnostics\">" +
+                string.Concat(DiagnosticFields.Select(f => $"<div><dt>{E(f.Label)}</dt><dd>{E(f.Value(record))}</dd></div>")) +
+                $"<div><dt>Evidence</dt><dd>{Links(record, runHref)}</dd></div></dl></details>");
         }
-        html.AppendLine("</tbody></table>");
+        html.AppendLine("</div>");
     }
 
-    private static string Counts(IReadOnlyList<CaseRecord> cases)
-    {
-        var parts = new List<string> { $"{cases.Count(c => c.Outcome == CaseOutcome.Succeeded)} succeeded" };
-        var failed = cases.Count(c => c.Outcome == CaseOutcome.Failed);
-        if (failed > 0)
-        {
-            parts.Add($"{failed} failed");
-        }
-        var notRun = cases.Count(c => c.Outcome == CaseOutcome.NotRun);
-        if (notRun > 0)
-        {
-            parts.Add($"{notRun} not run");
-        }
-        return string.Join(" · ", parts);
-    }
-
-    private static string OutcomeLabel(CaseOutcome outcome) => outcome switch
+    internal static string OutcomeLabel(CaseOutcome outcome) => outcome switch
     {
         CaseOutcome.Succeeded => "Succeeded",
         CaseOutcome.Failed => "Failed",
