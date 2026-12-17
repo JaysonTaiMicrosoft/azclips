@@ -191,6 +191,11 @@ profiles, and staged CLI extensions; `artifacts\Benchmark\PS` holds staged manif
 `artifacts\BenchmarkTelemetry` holds raw traces until sampling. They are implementation
 working directories, not historical results.
 
+`tools\Perf\perf.ps1` stores named runs under `artifacts\Benchmark\local\` instead; see
+[Local performance workflow](local-perf-workflow-design.md). It passes `--artifacts`, so its
+BenchmarkDotNet output lands in the run's `bdn\` directory. Cached authentication, stubbed HTTP,
+and the measured region are unchanged.
+
 ## CI workflow
 
 Benchmarks run in the Azure DevOps `Benchmark` stage of `azclips-alpha-build` (PRs into
