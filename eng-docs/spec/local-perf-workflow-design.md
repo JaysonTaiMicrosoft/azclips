@@ -1,7 +1,6 @@
 # Local performance workflow design
 
-Status: implemented, except the single-run report (`open`), which is designed but not yet
-implemented.
+Status: implemented.
 
 ## Goal
 
