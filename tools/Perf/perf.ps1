@@ -22,6 +22,17 @@ cache. See tests/Benchmark/README.md.
 .EXAMPLE
 .\tools\Perf\perf.ps1 run after -Platform CLI -Extension Resources -Benchmark ListResourceGroups
 
+.PARAMETER WarmupCount
+run only. Warmup iterations per benchmark case. Without -WarmupCount or -IterationCount, each class keeps
+its [MeasurementCounts] (5000 for most). Given either, both apply to every class; the omitted one is 5000.
+Fewer is faster but noisier.
+
+.PARAMETER IterationCount
+run only. Measured iterations per benchmark case. Defaults as for -WarmupCount.
+
+.EXAMPLE
+.\tools\Perf\perf.ps1 run quick -WarmupCount 10 -IterationCount 10
+
 .EXAMPLE
 .\tools\Perf\perf.ps1 compare before after
 
@@ -47,12 +58,26 @@ param(
 
     [string]$Extension,
 
-    [string]$Benchmark
+    [string]$Benchmark,
+
+    [ValidateRange(1, [int]::MaxValue)]
+    [PSDefaultValue(Help = 'Each class''s [MeasurementCounts], 5000 for most')]
+    [int]$WarmupCount,
+
+    [ValidateRange(1, [int]::MaxValue)]
+    [PSDefaultValue(Help = 'Each class''s [MeasurementCounts], 5000 for most')]
+    [int]$IterationCount
 )
 
-# Measurement counts for local runs. Edit by hand; without them, each class keeps its [MeasurementCounts].
-$WarmupCount = 10
-$IterationCount = 10
+# The benchmark project's default, from [MeasurementCounts] on CLIBenchmarkBase and PSBenchmarkBase. Keep in sync.
+$DefaultMeasurementCount = 5000
+# Without either count, the host keeps each class's own [MeasurementCounts]. The host needs both together,
+# so a count left out falls back to the project default.
+$countsPassed = $PSBoundParameters.ContainsKey('WarmupCount') -or $PSBoundParameters.ContainsKey('IterationCount')
+if ($countsPassed) {
+    if (-not $PSBoundParameters.ContainsKey('WarmupCount')) { $WarmupCount = $DefaultMeasurementCount }
+    if (-not $PSBoundParameters.ContainsKey('IterationCount')) { $IterationCount = $DefaultMeasurementCount }
+}
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -78,6 +103,10 @@ function Get-SdkVersion([string]$SourceRoot) {
     finally {
         Pop-Location
     }
+}
+
+function Test-RunOnlyParameter {
+    $Ref -or $Platform -or $Extension -or $Benchmark -or $countsPassed
 }
 
 function New-PerfReportPath([string]$Stem) {
@@ -135,7 +164,7 @@ function Invoke-Run {
         if ($selection.platform) { $filters += @('--product', $selection.platform) }
         if ($selection.extension) { $filters += @('--extension', $selection.extension) }
         if ($selection.benchmark) { $filters += @('--benchmark', $selection.benchmark) }
-        $counts = @('--warmup-count', "$WarmupCount", '--iteration-count', "$IterationCount")
+        $counts = if ($countsPassed) { @('--warmup-count', "$WarmupCount", '--iteration-count', "$IterationCount") } else { @() }
 
         # --list rides along: a host that predates --list-cases only lists its classes instead of running the suite.
         $casesPath = Join-Path $partial 'cases.json'
@@ -148,7 +177,8 @@ function Invoke-Run {
             throw "$($source.commit.Substring(0, 8)) predates local perf support (its benchmark host wrote no case list)."
         }
 
-        Write-Host "[perf] Running benchmarks ($WarmupCount warmup, $IterationCount measured)"
+        $countsNote = if ($countsPassed) { "$WarmupCount warmup, $IterationCount measured" } else { "each class's own counts, $DefaultMeasurementCount for most" }
+        Write-Host "[perf] Running benchmarks ($countsNote)"
         $hostExit = Invoke-Logged -LogPath (Join-Path $logs 'host.log') -WorkingDirectory $sourceRoot -FilePath 'dotnet' `
             -Arguments (@($hostDll, '--artifacts', (Join-Path $partial 'bdn')) + $filters + $counts)
 
@@ -178,6 +208,12 @@ function Invoke-Run {
         if ($unsuccessful.Count -eq 0 -and $hostExit -ne 0) {
             Write-Warning "The benchmark host exited $hostExit although every case succeeded. See $(Join-Path $final 'logs/host.log')"
         }
+        if ($countsPassed -and ($WarmupCount -lt $DefaultMeasurementCount -or $IterationCount -lt $DefaultMeasurementCount)) {
+            Write-Warning ("This run used $WarmupCount warmup and $IterationCount measured iterations, fewer than the benchmark " +
+                "project's default of $DefaultMeasurementCount each. Local benchmarks are always subject to noise, and fewer " +
+                'iterations make that worse: treat these numbers as a rough observation, not proof of a regression or ' +
+                'improvement. Rerun with the defaults before relying on them.')
+        }
         return [int]($unsuccessful.Count -gt 0)
     }
     finally {
@@ -202,8 +238,8 @@ function Invoke-Compare {
     if (-not $Second) {
         throw 'compare takes two run names: compare <before> <after>.'
     }
-    if ($Ref -or $Platform -or $Extension -or $Benchmark) {
-        throw 'compare takes no -Ref, -Platform, -Extension or -Benchmark.'
+    if (Test-RunOnlyParameter) {
+        throw 'compare takes no -Ref, -Platform, -Extension, -Benchmark, -WarmupCount or -IterationCount.'
     }
     foreach ($runName in $First, $Second) {
         Assert-PerfRunExists -RunsRoot $runsRoot -Name $runName
@@ -220,8 +256,8 @@ function Invoke-Open {
     if ($Second) {
         throw "open takes one run name; got '$First' and '$Second'."
     }
-    if ($Ref -or $Platform -or $Extension -or $Benchmark) {
-        throw 'open takes no -Ref, -Platform, -Extension or -Benchmark.'
+    if (Test-RunOnlyParameter) {
+        throw 'open takes no -Ref, -Platform, -Extension, -Benchmark, -WarmupCount or -IterationCount.'
     }
     Assert-PerfRunExists -RunsRoot $runsRoot -Name $First
 

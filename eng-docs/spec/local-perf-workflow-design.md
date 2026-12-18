@@ -28,7 +28,7 @@ Out of scope:
 `tools\Perf\perf.ps1` exposes exactly three commands:
 
 ```powershell
-.\tools\Perf\perf.ps1 run <name> [-Ref <main|sha>] [-Platform CLI|PS] [-Extension <extension>] [-Benchmark <selector>]
+.\tools\Perf\perf.ps1 run <name> [-Ref <main|sha>] [-Platform CLI|PS] [-Extension <extension>] [-Benchmark <selector>] [-WarmupCount <n>] [-IterationCount <n>]
 .\tools\Perf\perf.ps1 compare <before> <after>
 .\tools\Perf\perf.ps1 open <name>
 ```
@@ -47,15 +47,19 @@ Examples:
 .\tools\Perf\perf.ps1 open after
 ```
 
-### Hand-tuned constants
+### Measurement counts and threshold
 
-These are constants, not parameters, and are expected to be edited by hand:
-
-| Constant | Location | Initial value |
+| Setting | Location | Default |
 | --- | --- | --- |
-| Warmup count | top of `perf.ps1` | 10 |
-| Iteration (measurement) count | top of `perf.ps1` | 10 |
-| Regression/improvement threshold | compare tool | 15% |
+| Warmup count | `run -WarmupCount` | Each class's `[MeasurementCounts]` (5000 for most) |
+| Iteration (measurement) count | `run -IterationCount` | Each class's `[MeasurementCounts]` (5000 for most) |
+| Regression/improvement threshold | compare tool (constant) | 15% |
+
+Without either count, `perf.ps1` passes no count options and the host keeps each class's own
+counts. Given either, both are passed and apply to every class; an omitted one is 5000. Both must
+be at least 1. `compare` and `open` reject them. When either given count is below 5000, `run` ends
+with a warning that local results are subject to noise and should be treated as rough observations
+rather than evidence of a regression or improvement.
 
 ## Components
 
@@ -376,7 +380,7 @@ definitions.
 ## Documentation
 
 - `tests\Benchmark\README.md`: the new host options, and a "Compare local changes" section
-  covering the three commands, storage, report interpretation, and the hand-tuned constants.
+  covering the three commands, storage, report interpretation, and the measurement counts.
 - `eng-docs\spec\benchmark-workflows.md`: `[MeasurementCounts]`, the `BenchmarkConfigFactory`
   and `Selection\` layers, and a link to this design doc with a note that cached-authentication
   and timing-boundary behavior is unchanged. The run schema is documented here only. It no
@@ -396,7 +400,7 @@ definitions.
 | Verdict | Fixed ±15% threshold. |
 | Location | `tools\Perf\`. |
 | `-Ref` worktree cleanup | Remove on success; keep on failure. |
-| Measurement counts | 10 warmup, 10 measured, edited by hand. |
+| Measurement counts | Each class's `[MeasurementCounts]` (5000 for most) unless `run -WarmupCount`/`-IterationCount` is given; a closing warning when either is below 5000. |
 | Git warnings | Never recorded as changed paths; `perf.ps1` keeps git's stderr out of command output. |
 | Single-run report | `open <name>`, tables only, same style as the comparison report; `run` does not create one. |
 | Report generator | Only `Azclips.Perf.Tool`; the benchmark host's `ChartGenerator` is removed. |
