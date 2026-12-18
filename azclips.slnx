@@ -63,6 +63,7 @@
     <Project Path="tests/Tui.Tests/Tui.Tests.csproj" />
     <Project Path="tests/Scenario.Tests/Scenario.Tests.csproj" />
     <Project Path="tools/Help/Azclips.Help.Tool.Tests/Azclips.Help.Tool.Tests.csproj" />
+    <Project Path="tools/Perf/Azclips.Perf.Tool.Tests/Azclips.Perf.Tool.Tests.csproj" />
   </Folder>
   <Folder Name="/tests/Fixtures/">
     <Project Path="tests/Fixtures/ManagedIdentityCli/ManagedIdentity.TestWorker.csproj" />
@@ -81,6 +82,9 @@
   <Folder Name="/tools/Help/">
       <Project Path="tools/Help/Azclips.Cli.Export/Azclips.Cli.Export.csproj" />
       <Project Path="tools/Help/Azclips.Help.Tool/Azclips.Help.Tool.csproj" />
+  </Folder>
+  <Folder Name="/tools/Perf/">
+    <Project Path="tools/Perf/Azclips.Perf.Tool/Azclips.Perf.Tool.csproj" />
   </Folder>
   <Folder Name="/src/PS/">
     <Project Path="src/PS/Resources/Cmdlets.Resources.csproj" />
