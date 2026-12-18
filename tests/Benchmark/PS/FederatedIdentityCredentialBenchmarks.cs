@@ -12,8 +12,7 @@ namespace Benchmark.PS;
 // runs UserAssignedIdentityBenchmarks at 5000/5000, and doubling that cost for a second
 // class pushes the CI job close to/past its timeout (see PR #1207 CI history).
 [BenchmarkExtension("ManagedServiceIdentity")]
-[WarmupCount(1000)]
-[IterationCount(1000)]
+[MeasurementCounts(warmupCount: 1000, iterationCount: 1000)]
 public class FederatedIdentityCredentialBenchmarks : PSBenchmarkBase
 {
     private const string ResourceGroup = "bench-rg";

@@ -41,6 +41,7 @@ SHARED_PREFIXES = (
     "src/PS/Accounts/",
     "tests/Benchmark/Auth/",
     "tests/Benchmark/Fixtures/",
+    "tests/Benchmark/Selection/",
     "tests/Benchmark/Stubs/",
     "tests/Benchmark/Telemetry/",
     "tests/Common/",

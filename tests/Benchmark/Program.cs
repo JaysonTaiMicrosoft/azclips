@@ -4,16 +4,12 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Reflection;
+using Benchmark.Selection;
 using Benchmark.Telemetry;
-using BenchmarkDotNet.Columns;
-using BenchmarkDotNet.Configs;
-using BenchmarkDotNet.Exporters;
-using BenchmarkDotNet.Exporters.Json;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Reports;
 using BenchmarkDotNet.Running;
-using Perfolizer.Horology;
 using Tests.Common.Utilities;
 
 namespace Benchmark;
@@ -22,11 +18,50 @@ public class Program
 {
     public static int Main(string[] args)
     {
+        try
+        {
+            return Run(args);
+        }
+        catch (Exception ex) when (ex is ArgumentException or BenchmarkSelectionException)
+        {
+            Console.Error.WriteLine($"[Benchmark] {ex.Message}");
+            return 2;
+        }
+    }
+
+    private static int Run(string[] args)
+    {
         // Parse arguments
         var productFilter = ParseProductFilter(args);
         var ciMode = ParseCiMode(args);
         var extensionFilter = ParseExtensionFilter(args);
         var listMode = ParseListMode(args);
+        var countsOverride = ParseCountsOverride(args);
+        if (countsOverride is not null && string.Equals(productFilter, "STARTUP", StringComparison.Ordinal))
+        {
+            throw new ArgumentException("--warmup-count and --iteration-count apply to CLI and PS command benchmarks only.");
+        }
+
+        var selection = new BenchmarkSelection(productFilter, extensionFilter, ParseOption(args, "--benchmark"));
+        var isStartup = string.Equals(productFilter, "STARTUP", StringComparison.Ordinal);
+        // tools/Perf/perf.ps1 detects support by searching Program.cs for this literal, so it must stay in this file.
+        var listCasesPath = ParseOption(args, "--list-cases");
+        if (isStartup && (selection.Benchmark is not null || listCasesPath is not null))
+        {
+            throw new ArgumentException("--benchmark and --list-cases apply to CLI and PS command benchmarks only.");
+        }
+        var filter = selection.ToFilter();
+
+        // Handled before --list: tools/Perf/perf.ps1 passes both, so a host that predates
+        // --list-cases only lists its classes instead of running the whole suite.
+        if (listCasesPath is not null)
+        {
+            var selected = SelectionResolver.Resolve(selection, BenchmarkCatalog.CommandTypes());
+            var cases = CaseList.Build(selected, t => BenchmarkConfigFactory.Create(t, Path.GetTempPath(), countsOverride, filter));
+            CaseList.Write(listCasesPath, cases);
+            Console.WriteLine($"[Benchmark] Wrote {cases.Count} expected case(s) to {listCasesPath}");
+            return 0;
+        }
 
         if (ciMode)
         {
@@ -40,63 +75,42 @@ public class Program
 
         if (listMode)
         {
-            var discovered = GetBenchmarkTypes(productFilter, extensionFilter);
+            var discovered = isStartup ? GetStartupBenchmarkTypes() : SelectionResolver.Resolve(selection, BenchmarkCatalog.CommandTypes());
             Console.WriteLine($"[Benchmark] Discovered {discovered.Length} class(es):");
             foreach (var t in discovered)
             {
                 var ext = t.GetCustomAttribute<BenchmarkExtensionAttribute>()?.Name;
                 Console.WriteLine(ext is null
                     ? $"  - Startup / {t.Name}"
-                    : $"  - {ext} / {ProductOf(t)} / {t.Name}");
+                    : $"  - {ext} / {BenchmarkCatalog.ProductOf(t)} / {t.Name}");
             }
             return 0;
         }
 
         var timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
 
-        var artifactsPath = ciMode
-            ? Path.Combine(RepoLocator.GetRepoRoot(), "artifacts", "Benchmark", "ci", extensionFilter ?? "ALL", productFilter ?? "ALL")
-            : Path.Combine(RepoLocator.GetRepoRoot(), "artifacts", "Benchmark", timestamp);
+        var artifactsPath = ParseOption(args, "--artifacts") is { } explicitArtifacts
+            ? Path.GetFullPath(explicitArtifacts)
+            : ciMode
+                ? Path.Combine(RepoLocator.GetRepoRoot(), "artifacts", "Benchmark", "ci", extensionFilter ?? "ALL", productFilter ?? "ALL")
+                : Path.Combine(RepoLocator.GetRepoRoot(), "artifacts", "Benchmark", timestamp);
 
         // Benchmarks write telemetry to a stable staging path because their child processes cannot
         // know artifactsPath. Clear it first so post-run collection can only pick up this run.
         var telemetryStagingRoot = BenchmarkTelemetryArtifacts.StagingRoot(RepoLocator.GetRepoRoot());
         DirectoryUtils.TryDeleteDirectory(telemetryStagingRoot);
 
-        var config = ManualConfig.CreateEmpty()
-            .AddColumnProvider(DefaultColumnProviders.Instance)
-            .AddColumn(StatisticColumn.Mean)
-            .AddColumn(StatisticColumn.StdDev)
-            .AddColumn(StatisticColumn.Median)
-            .AddExporter(JsonExporter.FullCompressed)
-            .AddExporter(MarkdownExporter.GitHub)
-            .AddLogger(BenchmarkDotNet.Loggers.ConsoleLogger.Default)
-            .AddAnalyser(BenchmarkDotNet.Analysers.EnvironmentAnalyser.Default)
-            .WithArtifactsPath(artifactsPath)
-            .WithSummaryStyle(SummaryStyle.Default
-                .WithMaxParameterColumnWidth(50)
-                .WithTimeUnit(TimeUnit.Second))
-            .WithOptions(ConfigOptions.DisableOptimizationsValidator)
-            // BenchmarkDotNet's generated project turns off Directory.Build.targets, so it would miss the
-            // repository's cryptography pins and restore versions the NuGet feed won't serve anonymously.
-            .AddJob(Job.Default
-                .WithArguments([new MsBuildArgument("/p:ImportDirectoryBuildTargets=true")])
-                .AsMutator());
-
         // Get benchmark types based on --product filter
-        var benchmarkTypes = GetBenchmarkTypes(productFilter, extensionFilter);
-        if (benchmarkTypes.Length == 0)
-        {
-            throw new InvalidOperationException(
-                $"No benchmark classes found for extension='{extensionFilter ?? "ALL"}', product='{productFilter ?? "ALL"}'.");
-        }
+        var benchmarkTypes = isStartup ? GetStartupBenchmarkTypes() : SelectionResolver.Resolve(selection, BenchmarkCatalog.CommandTypes());
 
         Console.WriteLine($"[Benchmark] Running {benchmarkTypes.Length} benchmark class(es): {string.Join(", ", benchmarkTypes.Select(t => t.Name))}");
 
         // Run all matching benchmarks directly (no interactive menu).
         // .ToArray() materializes the runs so every class executes even if an
         // earlier one fails — failures are aggregated post-hoc into the exit code.
-        var summaries = benchmarkTypes.Select(t => BenchmarkRunner.Run(t, config)).ToArray();
+        var summaries = benchmarkTypes
+            .Select(t => BenchmarkRunner.Run(t, BenchmarkConfigFactory.Create(t, artifactsPath, countsOverride, filter)))
+            .ToArray();
 
         CollectTelemetry(telemetryStagingRoot, Path.Combine(artifactsPath, "telemetry"));
 
@@ -169,67 +183,6 @@ public class Program
 
         return failures;
     }
-
-    /// <summary>
-    /// Discovers benchmark classes by reflection and filters them by product (inferred
-    /// from the base type) and extension (from <see cref="BenchmarkExtensionAttribute"/>).
-    /// A class missing the attribute is a hard error — this keeps the taxonomy honest.
-    /// </summary>
-    private static Type[] GetBenchmarkTypes(string? product, string? extension)
-    {
-        // Startup benchmarks are a separate family (process-level, own base class, no
-        // [BenchmarkExtension]); select them only via an explicit --product STARTUP. They are
-        // never part of reflection-based extension discovery or the ALL set.
-        if (string.Equals(product, "STARTUP", StringComparison.OrdinalIgnoreCase))
-        {
-            return GetStartupBenchmarkTypes();
-        }
-
-        var allTypes = typeof(Program).Assembly.GetTypes()
-            .Where(t => t.IsClass && !t.IsAbstract)
-            .Where(t => typeof(CLI.CLIBenchmarkBase).IsAssignableFrom(t)
-                     || typeof(PS.PSBenchmarkBase).IsAssignableFrom(t))
-            .ToArray();
-
-        var untagged = allTypes
-            .Where(t => t.GetCustomAttribute<BenchmarkExtensionAttribute>() is null)
-            .Select(t => t.Name)
-            .ToArray();
-        if (untagged.Length > 0)
-        {
-            throw new InvalidOperationException(
-                $"Benchmark classes missing [BenchmarkExtension]: {string.Join(", ", untagged)}");
-        }
-
-        IEnumerable<Type> filtered = allTypes;
-
-        if (!string.IsNullOrEmpty(product) && product != "ALL")
-        {
-            filtered = product switch
-            {
-                "CLI" => filtered.Where(t => typeof(CLI.CLIBenchmarkBase).IsAssignableFrom(t)),
-                "PS" => filtered.Where(t => typeof(PS.PSBenchmarkBase).IsAssignableFrom(t)),
-                _ => throw new ArgumentException($"Unknown product: {product}. Use: CLI, PS, STARTUP, or ALL")
-            };
-        }
-
-        if (!string.IsNullOrEmpty(extension) && extension != "ALL")
-        {
-            filtered = filtered.Where(t => string.Equals(
-                t.GetCustomAttribute<BenchmarkExtensionAttribute>()!.Name,
-                extension,
-                StringComparison.OrdinalIgnoreCase));
-        }
-
-        return filtered
-            .OrderBy(t => t.GetCustomAttribute<BenchmarkExtensionAttribute>()!.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(t => ProductOf(t), StringComparer.Ordinal)
-            .ThenBy(t => t.Name, StringComparer.Ordinal)
-            .ToArray();
-    }
-
-    private static string ProductOf(Type t) =>
-        typeof(CLI.CLIBenchmarkBase).IsAssignableFrom(t) ? "CLI" : "PS";
 
     /// <summary>
     /// Startup benchmark classes. Warm always runs; cold runs only when OS page-cache eviction
@@ -336,5 +289,62 @@ public class Program
     private static bool ParseListMode(string[] args)
     {
         return args.Any(arg => arg == "--list");
+    }
+
+    /// <summary>Returns the option value, or <see langword="null"/> only if the option is absent.</summary>
+    private static string? ParseOption(string[] args, string name)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            string? value;
+            if (args[i] == name)
+            {
+                value = i + 1 < args.Length ? args[i + 1] : null;
+            }
+            else if (args[i].StartsWith(name + "=", StringComparison.Ordinal))
+            {
+                value = args[i][(name.Length + 1)..];
+            }
+            else
+            {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(value) || value.StartsWith("--", StringComparison.Ordinal) || value == "-l")
+            {
+                throw new ArgumentException($"{name} requires a value.");
+            }
+            return value;
+        }
+        return null;
+    }
+
+    private static MeasurementCounts? ParseCountsOverride(string[] args)
+    {
+        var warmup = ParsePositiveInt(args, "--warmup-count");
+        var iterations = ParsePositiveInt(args, "--iteration-count");
+        if (warmup is null && iterations is null)
+        {
+            return null;
+        }
+        if (warmup is null || iterations is null)
+        {
+            throw new ArgumentException("--warmup-count and --iteration-count must be given together.");
+        }
+        return new MeasurementCounts(warmup.Value, iterations.Value);
+    }
+
+    private static int? ParsePositiveInt(string[] args, string name)
+    {
+        var text = ParseOption(args, name);
+        if (text is null)
+        {
+            return null;
+        }
+        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value <= 0)
+        {
+            throw new ArgumentException($"{name} must be a positive integer, got '{text}'.");
+        }
+        return value;
     }
 }

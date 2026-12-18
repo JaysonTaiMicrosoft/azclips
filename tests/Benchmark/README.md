@@ -25,7 +25,9 @@ dotnet run -c Release --project tests\Benchmark\Benchmark.csproj -- --product ST
 ```
 
 
-By default, each extension runs for 10,000 iterations to minimise noise between successive runs. As a result, the full benchmark suite takes hours to complete locally. You can cut this time significantly by using the options below to run fewer benchmarks, profiles or scenarios.
+By default, each command class runs 5,000 warmup and 5,000 measured iterations (1,000 each for the
+Federated Identity Credential classes; set by `[MeasurementCounts]`) to minimise noise between
+successive runs, so the full suite takes hours locally. Use the options below to run less.
 
 #### Benchmark options
 | Option | Purpose |
@@ -34,8 +36,13 @@ By default, each extension runs for 10,000 iterations to minimise noise between 
 | `--product CLI\|PS\|ALL` | Select command benchmarks; defaults to `ALL` |
 | `--product STARTUP` | Select process-startup benchmarks instead; the extension filter does not apply |
 | `--list` | List matching benchmark classes without running them |
+| `--benchmark <name>` | Select one benchmark method, as `ListResourceGroups` or `ResourceGroupBenchmarks.ListResourceGroups`; combines with the other filters |
+| `--warmup-count <n>` and `--iteration-count <n>` | Replace each command class's warmup and measured iteration counts; give both |
+| `--list-cases <file>` | Write the matching cases and their resolved settings as JSON without running them |
+| `--artifacts <dir>` | Write results to this directory instead of a timestamped one |
 | `--ci` | Use a stable output path instead of a timestamp |
 
+`--list-cases` requires an output file and `--benchmark` requires a method name. If either value is missing, empty, or another switch, the host exits with code 2 without running benchmarks.
 
 ## What is measured?
 
