@@ -8,9 +8,10 @@ You can run the benchmarks in CI on a pull request, or locally on your own machi
 
 ### Run in PR / CI
 
-The simplest (but slow) way to run benchmarks is to submit a pull request targeting `main`. CI will detect which extensions are affected by the PR, and run the benchmarks for those extensions.
-
-Once complete, a summary of the results will be posted in the PR.
+Open a pull request targeting `main`. CI runs the benchmarks affected by your
+changes and posts the results as a PR comment. See
+[Benchmarks in CI](../../eng-docs/howto/benchmarks-in-ci.md) for how to read
+the results and act on them.
 
 ### Run locally
 
